@@ -14,6 +14,7 @@ struct VehicleSettingsView: View {
     @State private var command = "AT+READ_PARAM"
     @State private var log: [String] = []
     @State private var lastResponse = ""
+    @State private var paramValues: [String] = []
 
     private let presets: [(String, String)] = [
         ("读取参数", "AT+READ_PARAM"),
@@ -34,6 +35,7 @@ struct VehicleSettingsView: View {
         .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("车辆设置")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: env.ble.frameLog.count) { _, _ in parseLatest() }
     }
 
     private var statusCard: some View {
@@ -85,17 +87,24 @@ struct VehicleSettingsView: View {
     private var responseCard: some View {
         Card {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                SectionHeader("收发日志", subtitle: "最近 20 条")
-                ForEach(recentLog.indices, id: \.self) { index in
-                    Text(recentLog[index])
-                        .font(Theme.Font.mono)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if recentLog.isEmpty {
-                    Text("发送指令后，车机回包会显示在这里")
+                SectionHeader("参数", subtitle: paramValues.isEmpty ? "先读取" : "共 \(paramValues.count) 项")
+                if paramValues.isEmpty {
+                    Text("发送 AT+READ_PARAM 后显示")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
+                } else {
+                    ForEach(paramValues.indices, id: \.self) { index in
+                        HStack {
+                            Text("参数\(index + 1)")
+                                .font(Theme.Font.body)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                            Spacer()
+                            Text(paramValues[index])
+                                .font(Theme.Font.mono)
+                                .foregroundStyle(Theme.Palette.textPrimary)
+                        }
+                        .padding(.vertical, 2)
+                    }
                 }
             }
         }
@@ -104,12 +113,32 @@ struct VehicleSettingsView: View {
     private var explainCard: some View {
         Card {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader("怎么找回原来的开关")
-                Text("1. 先发 AT+READ_PARAM，记录 7 个参数值；2. 在官方 App 里打开「ESS 紧急刹车双闪」，再读一次，变化的那一位就是它；3. 依次确认「着车双击坐垫键开坐垫」等开关；4. 把对应关系写进 settings_presets.json，这里就会变成正式开关。")
+                SectionHeader("这 7 个参数对应哪些功能")
+                Text("从官方英文语言包还原出的开关项：")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                ForEach(knownSettings.indices, id: \.self) { index in
+                    Text("\(index + 1). \(knownSettings[index])")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                }
+                Text("对照方法：先读一次参数，在官方 App 打开其中一项，再读一次，变化的那一位就是它。确认后把映射写进 settings_presets.json。")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
         }
+    }
+
+    private var knownSettings: [String] {
+        [
+            "ESS 紧急刹车双闪",
+            "爆闪",
+            "着车双击坐垫键开坐垫",
+            "钥匙开机无操作自动断电时间",
+            "钥匙检测模式（仅开机一次 / 持续检测）",
+            "开机动画模式",
+            "防盗后功能开关"
+        ]
     }
 
     private var recentLog: [String] {
@@ -123,6 +152,19 @@ struct VehicleSettingsView: View {
             try env.ble.sendAT(text)
         } catch {
             log.append("发送失败：\(error.localizedDescription)")
+        }
+    }
+
+    /// 从最近一条回包里提取数字，作为 7 个参数的当前值。
+    private func parseLatest() {
+        guard let line = env.ble.frameLog.last(where: { $0.hasPrefix("RX ") }) else { return }
+        lastResponse = line
+        let body = line.dropFirst(3)
+        let numbers = body.split(whereSeparator: { !$0.isNumber && $0 != "-" })
+            .filter { !$0.isEmpty }
+            .map(String.init)
+        if numbers.count >= 2 {
+            paramValues = Array(numbers.suffix(7))
         }
     }
 }
