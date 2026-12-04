@@ -21,7 +21,8 @@ public enum APIEndpoint {
     public static let authMenuList = "/pkeapp/gx/pke/carData/getAuthMenuList"
     public static let dataService = "/pkeapp/gx/pke/carData/getDataService"
     public static let motorRemarkName = "/pkeapp/gx/pke/carData/motorRemarkName"
-    public static let pkeFaultJson = "/pkeapp/gx/pke/carData/pkeFaultJson"    public static let appVersion = "/pkeapp/gx/pke/carData/getAppVersion"
+    public static let pkeFaultJson = "/pkeapp/gx/pke/carData/pkeFaultJson"
+    public static let appVersion = "/pkeapp/gx/pke/carData/getAppVersion"
 
     // 固件
     public static let firmwareHistory = "/pkeapp/gx/pke/version/getFirmWareHistory"
