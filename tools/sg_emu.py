@@ -629,6 +629,15 @@ def main():
     e = Emu(trace=trace)
     for i in range(8):
         e.r[i] = Sym('arg%d' % i)
+    # optional concrete register values: --reg x0=0x29cd,x1=0x1234
+    for a in sys.argv[2:]:
+        if '=' not in a:
+            continue
+        k, v = a.split('=', 1)
+        k = k.strip().lower().lstrip('xw')
+        if not k.isdigit():
+            continue
+        e.r[int(k)] = int(v, 0)
     res = e.run(start, maxs)
     print('=== result:', res)
     print('=== %d steps, %d calls' % (e.steps, len(e.calls)))
