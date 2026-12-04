@@ -3,8 +3,14 @@ import MapKit
 import TayoCore
 
 struct NavigationScreen: View {
+    enum ProjectionMode: String, CaseIterable {
+        case navigation = "投屏导航"
+        case mirror = "投屏手机画面"
+    }
+
     @EnvironmentObject private var env: AppEnvironment
 
+    @State private var mode: ProjectionMode = .navigation
     @State private var query = ""
     @State private var completions: [MKLocalSearchCompletion] = []
     @State private var completer = SearchCompleter()
@@ -20,25 +26,34 @@ struct NavigationScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
-                if navigation.isActive {
-                    activePanel
-                } else {
-                    searchPanel
+                Picker("投屏方式", selection: $mode) {
+                    ForEach(ProjectionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
-                if let errorText {
-                    Card {
-                        Text(errorText)
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Palette.danger)
+                .pickerStyle(.segmented)
+
+                if mode == .navigation {
+                    if navigation.isActive {
+                        activePanel
+                    } else {
+                        searchPanel
                     }
+                    if let errorText {
+                        Card {
+                            Text(errorText)
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Palette.danger)
+                        }
+                    }
+                    backgroundCard
+                } else {
+                    ScreenMirrorPanel()
                 }
-                backgroundCard
             }
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.bottom, Theme.Spacing.xxl)
         }
         .background(Theme.Palette.background.ignoresSafeArea())
-        .navigationTitle("导航投屏")
+        .navigationTitle("投屏")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             completer.onUpdate = { completions = $0 }

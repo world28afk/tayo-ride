@@ -161,12 +161,61 @@ final class FirmwareTests: XCTestCase {
     }
 
     func testCatalogFiltersByModel() {
-        let items = [
-            FirmwareItem(id: "1", name: "仪表A", versionName: "1.0", versionCode: 1, type: .dashboard, modelCode: "zt703"),
-            FirmwareItem(id: "2", name: "仪表B", versionName: "2.0", versionCode: 2, type: .dashboard, modelCode: "other"),
-            FirmwareItem(id: "3", name: "ECU", versionName: "1.1", versionCode: 3, type: .ecu, modelCode: "zt703")
+        let pke = FirmwareItem(id: "1", name: "电子固件", versionName: "PKE1.9", type: .pke, typeName: "电子固件")
+        let dash = FirmwareItem(id: "2", name: "仪表", versionName: "LCM1.0", type: .dashboard, typeName: "LCM固件")
+        let groups = [
+            FirmwareGroup(typeName: "电子固件", isShow: true, currentVersion: "默认", versions: [pke]),
+            FirmwareGroup(typeName: "LCM固件", isShow: true, currentVersion: "默认", versions: [dash]),
+            FirmwareGroup(typeName: "TCS固件", isShow: false, currentVersion: "默认", versions: [])
         ]
-        XCTAssertEqual(FirmwareCatalog.dashboardHistory(items, modelCode: "zt703").map(\.id), ["1"])
-        XCTAssertEqual(FirmwareCatalog.allHistory(items, modelCode: "zt703").map(\.id), ["1", "3"])
+        XCTAssertEqual(FirmwareCatalog.nonEmpty(groups).count, 2)
+        XCTAssertEqual(FirmwareCatalog.flatten(groups).map(\.id), ["1", "2"])
+        XCTAssertEqual(FirmwareCatalog.dashboardGroups(groups).map(\.typeName), ["LCM固件"])
+    }
+}
+
+final class HTMLTextTests: XCTestCase {
+
+    func testStripsTagsAndImages() {
+        let html = "<p>Hello</p><p>World &amp; more</p><img src=\"data:image/png;base64,AAAA\">"
+        let text = HTMLText.plain(html)
+        XCTAssertEqual(text, "Hello\nWorld & more")
+    }
+
+    func testInlineImages() {
+        let base64 = Data([0x89, 0x50, 0x4E, 0x47]).base64EncodedString()
+        let html = "<p>x</p><img src=\"data:image/png;base64,\(base64)\">"
+        let images = HTMLText.inlineImages(html)
+        XCTAssertEqual(images.count, 1)
+        XCTAssertEqual(images.first, Data([0x89, 0x50, 0x4E, 0x47]))
+    }
+}
+
+final class ServiceShopTests: XCTestCase {
+
+    func testParseShop() {
+        let json = JSONObject(any: [
+            "id": 3430,
+            "shopName": "Shop A",
+            "shopAddress": "Road 1",
+            "linkManMobile": "13800000000",
+            "hours": "8:30-19:00;8:30-19:00",
+            "gdCoordinateX": "118.3",
+            "gdCoordinateY": "35.08",
+            "starValue": 5
+        ])
+        let shops = ServiceShopParser.parse([json!])
+        XCTAssertEqual(shops.count, 1)
+        XCTAssertEqual(shops.first?.name, "Shop A")
+        XCTAssertEqual(shops.first?.displayHours, "8:30-19:00")
+        XCTAssertEqual(shops.first?.coordinate?.latitude ?? 0, 35.08, accuracy: 0.0001)
+    }
+}
+
+final class FirmwareDisplayNameTests: XCTestCase {
+
+    func testPKEAlias() {
+        let group = FirmwareGroup(typeName: "\u{7535}\u{5B50}\u{56FA}\u{4EF6}", isShow: true, currentVersion: nil, versions: [])
+        XCTAssertEqual(group.displayName, "PKE \u{76D2}\u{5B50}\u{56FA}\u{4EF6}")
     }
 }

@@ -20,6 +20,23 @@ public struct FirmwareGroup: Identifiable, Equatable, Sendable {
     }
 
     public var hasVersions: Bool { !versions.isEmpty }
+
+    /// 展示名。云端用「电子固件」指 PKE 盒子，用户更容易理解成 PKE。
+    public var displayName: String {
+        switch typeName {
+        case "电子固件": return "PKE 盒子固件"
+        case "LCM固件": return "仪表固件"
+        case "TCS固件": return "TCS 固件"
+        case "SPBOX固件": return "SPBOX 固件"
+        case "MSE固件": return "MSE 固件"
+        case "LTE固件": return "LTE 固件"
+        case "雷达固件": return "雷达固件"
+        case "RGB固件": return "RGB 氛围灯固件"
+        case "尾灯固件": return "尾灯固件"
+        case "龙头锁固件": return "龙头锁固件"
+        default: return typeName
+        }
+    }
 }
 
 /// 固件类型（保留给本地刷写流程使用）。

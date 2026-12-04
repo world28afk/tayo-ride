@@ -19,6 +19,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
     public var topViewImageName: String?
     /// 数字钥匙数量（云端 `newKeysCount`）
     public var keysCount: Int?
+    /// 车主用户编号（4G 指令里的 `userCode`）
+    public var userCode: String?
 
     public init(
         id: String,
@@ -35,7 +37,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         serviceValidUntil: Date? = nil,
         imageName: String? = nil,
         topViewImageName: String? = nil,
-        keysCount: Int? = nil
+        keysCount: Int? = nil,
+        userCode: String? = nil
     ) {
         self.id = id
         self.pkeCode = pkeCode
@@ -52,6 +55,7 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         self.imageName = imageName
         self.topViewImageName = topViewImageName
         self.keysCount = keysCount
+        self.userCode = userCode
     }
 
     public var displayName: String {
@@ -76,7 +80,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
             serviceValidUntil: json.string("serviceValidTime", "validTime").flatMap(ISO8601.date(from:)),
             imageName: json.string("indexImg", "smallImg"),
             topViewImageName: json.string("indexTopViewImg"),
-            keysCount: json.int("newKeysCount") ?? 1
+            keysCount: json.int("newKeysCount") ?? 1,
+            userCode: json.string("userCode", "userID", "userid")
         )
     }
 }

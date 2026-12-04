@@ -344,25 +344,94 @@ public final class APIService: ObservableObject {
 
     // MARK: - 消息 / 故障
 
+    /// 官方通知。
+    ///
+    /// 云端接口：`GET /pkeapp/message/getNotificationList/{page}/{size}`。
+    /// 注意路径参数——用 query 会返回 `No static resource`。
     public struct Notice: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let title: String
+        public let html: String
+        public let time: Date?
+        public let isRead: Bool
+
+        public var content: String { HTMLText.plain(html) }
+        public var images: [Data] { HTMLText.inlineImages(html) }
+
+        public init(
+            id: String,
+            title: String,
+            html: String,
+            time: Date?,
+            isRead: Bool = true
+        ) {
+            self.id = id
+            self.title = title
+            self.html = html
+            self.time = time
+            self.isRead = isRead
+        }
+    }
+
+    public func loadNotifications(page: Int = 1, size: Int = 20) async throws -> [Notice] {
+        let json = try await client.get(
+            path: APIEndpoint.notificationListPath(page: page, size: size)
+        )
+        let items = json.object("data")?.array("list") ?? json.array("data", "list")
+        // 去重（两种取法可能拿到同一批数据）。
+        var seen = Set<String>()
+        return items.enumerated().compactMap { index, item in
+            let id = item.string("id", "noticeId") ?? "notice-\(index)"
+            guard !seen.contains(id) else { return nil }
+            seen.insert(id)
+            let html = item.string("iContent", "icontent", "content") ?? ""
+            let title = item.string("title", "name") ?? "官方通知"
+            return Notice(
+                id: id,
+                title: title,
+                html: html,
+                time: item.string("createTime", "time").flatMap(ISO8601.date(from:)),
+                isRead: item.bool("isRead") ?? true
+            )
+        }
+    }
+
+    /// 异常记录（车辆告警）。
+    ///
+    /// 云端接口：`GET /pkeapp/message/getAlarmRecordList/{page}/{size}`。
+    public struct AlarmRecord: Identifiable, Equatable, Sendable {
         public let id: String
         public let title: String
         public let content: String
         public let time: Date?
+        public let isRead: Bool
     }
 
-    public func loadNotices() async throws -> [Notice] {
-        let json = try await client.get(path: APIEndpoint.notice)
-        return json.array("data", "list").enumerated().compactMap { index, item in
-            let title = item.string("title", "name") ?? "公告"
-            let content = item.string("content", "msg", "descr") ?? ""
-            return Notice(
-                id: item.string("id", "noticeId") ?? "notice-\(index)",
+    public func loadAlarmRecords(page: Int = 1, size: Int = 20) async throws -> [AlarmRecord] {
+        let json = try await client.get(
+            path: APIEndpoint.alarmRecordListPath(page: page, size: size)
+        )
+        let items = json.object("data")?.array("list") ?? json.array("data", "list")
+        var seen = Set<String>()
+        return items.enumerated().compactMap { index, item in
+            let id = item.string("id", "alarmId") ?? "alarm-\(index)"
+            guard !seen.contains(id) else { return nil }
+            seen.insert(id)
+            let title = item.string("title", "alarmName", "faultName") ?? "车辆告警"
+            let raw = item.string("iContent", "icontent", "content", "alarmContent", "faultDescr") ?? ""
+            return AlarmRecord(
+                id: id,
                 title: title,
-                content: content,
-                time: item.string("createTime", "time").flatMap(ISO8601.date(from:))
+                content: HTMLText.plain(raw),
+                time: item.string("createTime", "time", "alarmTime").flatMap(ISO8601.date(from:)),
+                isRead: item.bool("isRead") ?? true
             )
         }
+    }
+
+    /// 旧版公告接口，保留给首页横幅；官方通知请用 `loadNotifications`。
+    public func loadNotices() async throws -> [Notice] {
+        try await loadNotifications()
     }
 
     public func loadUnreadCount() async throws -> Int {
@@ -400,5 +469,26 @@ public final class APIService: ObservableObject {
         }
     }
 
-    // MARK: - 映射
+    // MARK: - 服务网点
+
+    /// 按当前位置查最近门店。
+    ///
+    /// 接口在商城域名下：`POST /ma/sh/DRPShopComments/nearestShops/{page}/{size}`，
+    /// body 需要 `longitude` / `latitude`。
+    public func loadNearestShops(
+        latitude: Double,
+        longitude: Double,
+        page: Int = 1,
+        size: Int = 10
+    ) async throws -> [ServiceShop] {
+        let json = try await client.postJSON(
+            path: APIEndpoint.nearestShopsPath(page: page, size: size),
+            body: ["latitude": latitude, "longitude": longitude],
+            baseURL: APIEndpoint.mallBaseURL
+        )
+        let items = json.object("data")?.array("list") ?? json.array("data", "list")
+        return ServiceShopParser.parse(items)
+    }
+
+    /// MARK: - 映射
 }

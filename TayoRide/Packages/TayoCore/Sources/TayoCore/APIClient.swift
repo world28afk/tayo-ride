@@ -8,6 +8,8 @@ public enum APIEndpoint {
 
     public static let productionBaseURL = URL(string: "https://tbox.zontesmotor.com/zontespkeapp/api")!
     public static let stagingBaseURL = URL(string: "https://www.ifino.com:8081/zontespkeapp/api")!
+    /// 商城/服务网点走独立域名，但同样接受业务 token。
+    public static let mallBaseURL = URL(string: "https://m.zontes.com/zontespkeapp/api")!
 
     /// 登录（OAuth2 password grant）
     public static let token = "/auth/oauth2/token"
@@ -60,6 +62,24 @@ public enum APIEndpoint {
     public static let alertMessage = "/pkeapp/message/getAlertMessage"
     public static let notice = "/pkeapp/message/getNotice"
     public static let hideNotification = "/pkeapp/message/hideNotification"
+    public static let notificationList = "/pkeapp/message/getNotificationList"
+    public static let alarmRecordList = "/pkeapp/message/getAlarmRecordList"
+
+    /// 官方通知/异常记录都是路径参数：`.../getNotificationList/{page}/{size}`。
+    public static func notificationListPath(page: Int, size: Int) -> String {
+        "\(notificationList)/\(page)/\(size)"
+    }
+
+    public static func alarmRecordListPath(page: Int, size: Int) -> String {
+        "\(alarmRecordList)/\(page)/\(size)"
+    }
+
+    // 服务网点
+    public static let nearestShops = "/ma/sh/DRPShopComments/nearestShops"
+
+    public static func nearestShopsPath(page: Int, size: Int) -> String {
+        "\(nearestShops)/\(page)/\(size)"
+    }
 
     // 轨迹
     public static let selectLocation = "/pkeapp/hbaseLocation/selectByCarCodeHbase"
@@ -278,11 +298,12 @@ public final class APIClient {
 
     public func get(
         path: String,
-        query: [String: String] = [:]
+        query: [String: String] = [:],
+        baseURL: URL? = nil
     ) async throws -> JSONObject {
         guard let token else { throw APIError.notLoggedIn }
         var components = URLComponents(
-            url: url(for: path),
+            url: url(for: path, baseURL: baseURL),
             resolvingAgainstBaseURL: false
         )
         if !query.isEmpty {
@@ -306,18 +327,23 @@ public final class APIClient {
     // MARK: - Helpers
 
     /// JSON 请求体（部分接口如 `pkeFaultJson` 只接受 JSON）。
-    public func postJSON(path: String, body: [String: Any]) async throws -> JSONObject {
-        try await postBody(path: path, body: body, contentType: "application/json")
+    public func postJSON(path: String, body: [String: Any], baseURL: URL? = nil) async throws -> JSONObject {
+        try await postBody(path: path, body: body, contentType: "application/json", baseURL: baseURL)
     }
 
     /// 原 App 的授权接口用 `application/raw` + JSON 正文。
-    public func postRawJSON(path: String, body: [String: Any]) async throws -> JSONObject {
-        try await postBody(path: path, body: body, contentType: "application/raw")
+    public func postRawJSON(path: String, body: [String: Any], baseURL: URL? = nil) async throws -> JSONObject {
+        try await postBody(path: path, body: body, contentType: "application/raw", baseURL: baseURL)
     }
 
-    private func postBody(path: String, body: [String: Any], contentType: String) async throws -> JSONObject {
+    private func postBody(
+        path: String,
+        body: [String: Any],
+        contentType: String,
+        baseURL: URL? = nil
+    ) async throws -> JSONObject {
         guard let token else { throw APIError.notLoggedIn }
-        var request = URLRequest(url: url(for: path))
+        var request = URLRequest(url: url(for: path, baseURL: baseURL))
         request.httpMethod = "POST"
         request.timeoutInterval = configuration.timeout
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
@@ -349,11 +375,11 @@ public final class APIClient {
     }
 
     /// 拼接基址与路径，避免 `appendingPathComponent` 对前导斜杠的重复处理。
-    public func url(for path: String) -> URL {
-        var base = configuration.baseURL.absoluteString
+    public func url(for path: String, baseURL: URL? = nil) -> URL {
+        var base = (baseURL ?? configuration.baseURL).absoluteString
         while base.hasSuffix("/") { base.removeLast() }
         let suffix = path.hasPrefix("/") ? path : "/" + path
-        return URL(string: base + suffix) ?? configuration.baseURL
+        return URL(string: base + suffix) ?? (baseURL ?? configuration.baseURL)
     }
 
     public static func formEncode(_ form: [String: String]) -> String {

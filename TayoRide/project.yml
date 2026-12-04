@@ -34,11 +34,34 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/TayoRide.entitlements
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "0.2.2"
-        CURRENT_PROJECT_VERSION: "10"
+        MARKETING_VERSION: "0.2.3"
+        CURRENT_PROJECT_VERSION: "11"
         ENABLE_PREVIEWS: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    dependencies:
+      - package: TayoCore
+      - target: TayoBroadcast
+        embed: true
+
+  TayoBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: BroadcastExtension
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tayo.ride.broadcast
+        PRODUCT_NAME: TayoBroadcast
+        INFOPLIST_FILE: BroadcastExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: BroadcastExtension/BroadcastExtension.entitlements
+        MARKETING_VERSION: "0.2.3"
+        CURRENT_PROJECT_VERSION: "11"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
     dependencies:
       - package: TayoCore
 

@@ -160,8 +160,8 @@ struct ServiceView: View {
                 }
                 .buttonStyle(.plain)
             }
-            Link(destination: URL(string: "https://m.zontes.com/zontesapp/service/StoreServiceView")!) {
-                row("服务网点", "附近授权门店", "building.2")
+            NavigationLink { ServiceStoresView().environmentObject(env) } label: {
+                row("服务网点", "按当前位置查找最近门店", "building.2")
             }
             .buttonStyle(.plain)
 

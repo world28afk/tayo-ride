@@ -13,8 +13,10 @@ struct TrackHistoryView: View {
     @State private var isLoading = false
     @State private var errorText: String?
     @State private var position: MapCameraPosition = .automatic
+    /// 预先降采样好的折线，避免每次 body 重新计算上千个点。
+    @State private var routeCoords: [CLLocationCoordinate2D] = []
 
-    struct DaySegment: Identifiable, Equatable {
+    struct DaySegment: Identifiable, Equatable, Sendable {
         let id: String
         let date: Date
         let points: [TrackPoint]
@@ -28,19 +30,21 @@ struct TrackHistoryView: View {
         }
     }
 
-    private var shownPoints: [CLLocationCoordinate2D] {
-        let source = selected?.points ?? tracks.first?.points ?? []
-        let coords = source.map {
-            CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
-        }
-        return Self.sampled(coords)
-    }
+    private var shownPoints: [CLLocationCoordinate2D] { routeCoords }
 
     /// 轨迹点可能上千个，绘制前降采样，避免地图卡顿。
-    static func sampled(_ coords: [CLLocationCoordinate2D], limit: Int = 160) -> [CLLocationCoordinate2D] {
+    static func sampled(_ coords: [CLLocationCoordinate2D], limit: Int = 120) -> [CLLocationCoordinate2D] {
         guard coords.count > limit, limit > 1 else { return coords }
         let step = Double(coords.count - 1) / Double(limit - 1)
         return (0..<limit).map { coords[Int((Double($0) * step).rounded())] }
+    }
+
+    /// 只在地图需要时更新折线。
+    private func updateRoute(_ points: [TrackPoint]) {
+        let coords = points.map {
+            CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
+        }
+        routeCoords = Self.sampled(coords)
     }
 
     var body: some View {
@@ -66,7 +70,7 @@ struct TrackHistoryView: View {
                     Marker("终点", coordinate: last).tint(Theme.Palette.danger)
                 }
             }
-            .mapStyle(.standard(pointsOfInterest: .excludingAll))
+            .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll, showsTraffic: false))
             .frame(height: 260)
             .overlay {
                 if isLoading && tracks.isEmpty {
@@ -85,6 +89,7 @@ struct TrackHistoryView: View {
                         ForEach(segments) { segment in
                             Button {
                                 selected = segment
+                                updateRoute(segment.points)
                                 focus(segment)
                             } label: {
                                 segmentRow(segment)
@@ -149,10 +154,17 @@ struct TrackHistoryView: View {
         errorText = nil
         defer { isLoading = false }
         do {
-            tracks = try await env.api.loadTracks(pkeCode: vehicle.pkeCode, days: days)
-            segments = Self.group(tracks.flatMap(\.points))
-            selected = segments.first
-            if let first = shownPoints.first {
+            let loaded = try await env.api.loadTracks(pkeCode: vehicle.pkeCode, days: days)
+            tracks = loaded
+            let all = loaded.flatMap(\.points)
+            // 分组与里程计算放到后台，避免上千个点阻塞主线程。
+            let grouped = await Task.detached(priority: .userInitiated) {
+                Self.group(all)
+            }.value
+            segments = grouped
+            selected = grouped.first
+            updateRoute(grouped.first?.points ?? [])
+            if let first = routeCoords.first {
                 position = .region(MKCoordinateRegion(
                     center: first,
                     span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)

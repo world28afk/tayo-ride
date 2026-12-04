@@ -37,6 +37,8 @@ public final class NavigationSession: NSObject, ObservableObject {
     @Published public private(set) var keepAliveError: String?
 
     public var transport: ProjectionTransport?
+    /// 手机画面投屏的传输层（与导航投屏相互独立）。
+    public var mirrorTransport: ProjectionTransport?
     /// 是否开启语音播报。
     public var voiceEnabled = true
     /// 是否在后台持续渲染（息屏导航）。

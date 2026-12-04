@@ -35,15 +35,17 @@ struct FirmwareHistoryView: View {
                 } else if groups.isEmpty {
                     Card {
                         EmptyStateView(
-                            systemImage: "tray",
-                            title: "没有可下载的固件",
-                            message: model.errorText ?? "该车型暂未发布历史固件。"
+                            systemImage: mode == .dashboardOnly ? "qrcode.viewfinder" : "tray",
+                            title: mode == .dashboardOnly ? "需要扫描仪表二维码" : "没有可下载的固件",
+                            message: mode == .dashboardOnly
+                                ? "仪表固件按仪表机型查询，请回到「仪表固件」扫描仪表升级二维码。"
+                                : (model.errorText ?? "该车型暂未发布历史固件。")
                         )
                     }
                 } else {
                     ForEach(groups) { group in
                         VStack(spacing: Theme.Spacing.sm) {
-                            SectionHeader(group.typeName, subtitle: "\(group.versions.count) 个版本")
+                            SectionHeader(group.displayName, subtitle: "\(group.versions.count) 个版本")
                             ForEach(group.versions) { item in
                                 row(item)
                             }

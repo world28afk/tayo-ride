@@ -46,6 +46,8 @@
     <string>用于连接摩托车并同步车辆状态。</string>
 
     <!-- 定位：导航投屏与轨迹 -->
+    <key>NSCameraUsageDescription</key>
+    <string>用于扫描仪表二维码，读取仪表机型与固件信息。</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>用于导航、记录骑行轨迹与显示车辆位置。</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

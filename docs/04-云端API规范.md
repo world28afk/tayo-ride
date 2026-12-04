@@ -147,9 +147,23 @@ X-Token: <accessToken>
 
 | 方法 | 路径 | 主要参数 |
 | --- | --- | --- |
-| POST | `/pkeapp/message/getAlertMessage` | — |
-| POST | `/pkeapp/message/getNotice` | — |
+| GET | `/pkeapp/message/getAlertMessage` | — |
+| GET | `/pkeapp/message/getNotice` | —（旧公告，当前返回空数组） |
+| GET | `/pkeapp/message/getNotificationList/{page}/{size}` | 路径参数 |
+| GET | `/pkeapp/message/getAlarmRecordList/{page}/{size}` | 路径参数 |
 | POST | `/pkeapp/message/hideNotification` | `messageId` |
+
+> 官方通知与异常记录**必须用路径参数**，`?pageNum=&pageSize=` 会返回 `No static resource`。
+> 通知条目字段：`id` / `title` / `iContent`（HTML，可能含 base64 图片）/ `createTime` / `isRead`。
+
+### 3.4.1 服务网点（商城域名）
+
+| 方法 | 路径 | 主要参数 |
+| --- | --- | --- |
+| POST | `https://m.zontes.com/zontespkeapp/api/ma/sh/DRPShopComments/nearestShops/{page}/{size}` | JSON：`longitude`, `latitude` |
+| POST | `.../DRPShopComments/pageByCityCode/{page}/{size}` | JSON：`cityCode`, `brand` |
+
+> 门店字段：`shopName` / `shopAddress` / `linkManMobile` / `hours` / `starValue` / `gdCoordinateX` / `gdCoordinateY`。
 
 ### 3.5 轨迹
 

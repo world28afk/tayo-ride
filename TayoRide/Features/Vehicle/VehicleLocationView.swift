@@ -71,21 +71,28 @@ struct VehicleLocationView: View {
                 }
 
                 HStack(spacing: Theme.Spacing.sm) {
-                    PrimaryButton("导航到这里", systemImage: "arrow.triangle.turn.up.right.circle") {
+                    PrimaryButton("导航到车", systemImage: "arrow.triangle.turn.up.right.circle") {
                         openInMaps()
                     }
                     .disabled(current == nil)
                     .opacity(current == nil ? 0.5 : 1)
 
+                    SecondaryButton("鸣笛寻车", systemImage: "speaker.wave.2.fill") {
+                        findCar()
+                    }
+
                     SecondaryButton("刷新", systemImage: "arrow.clockwise") {
                         Task { await refresh() }
                     }
                 }
+                Text("鸣笛寻车通过 BLE 发送 *UChase 指令；车辆未连接时会提示先连接。")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
             .padding(Theme.Spacing.md)
             .background(Theme.Palette.background)
         }
-        .navigationTitle("车辆定位")
+        .navigationTitle("寻车 / 车辆定位")
         .navigationBarTitleDisplayMode(.inline)
         .task { await refresh() }
     }
@@ -126,5 +133,24 @@ struct VehicleLocationView: View {
         let item = MKMapItem(placemark: placemark)
         item.name = vehicleName
         item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
+    }
+
+    /// 鸣笛寻车：官方是 4G socket 的 `*UChase,<userCode>,<pkeCode>,<ts>`。
+    /// 这里先走 BLE 原始指令通道；未连接时给出明确提示。
+    private func findCar() {
+        guard env.ble.state.isReady else {
+            env.toast = "请先连接车辆蓝牙"
+            return
+        }
+        let vehicle = env.session.currentVehicle
+        let pke = vehicle?.pkeCode ?? ""
+        let user = vehicle?.userCode ?? ""
+        let ts = Int(Date().timeIntervalSince1970)
+        do {
+            try env.ble.sendAT("*UChase,\(user),\(pke),\(ts)")
+            env.toast = "寻车指令已发送"
+        } catch {
+            env.toast = error.localizedDescription
+        }
     }
 }

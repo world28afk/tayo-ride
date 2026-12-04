@@ -76,7 +76,7 @@ struct FirmwareCenterView: View {
                     Card {
                         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                             HStack {
-                                Text(group.typeName)
+                                Text(group.displayName)
                                     .font(Theme.Font.headline)
                                     .foregroundStyle(Theme.Palette.textPrimary)
                                 Spacer()
@@ -131,16 +131,23 @@ struct FirmwareCenterView: View {
         VStack(spacing: Theme.Spacing.sm) {
             SectionHeader("历史版本", subtitle: "全部可下载固件")
             NavigationLink {
+                InstrumentFirmwareView().environmentObject(env)
+            } label: {
+                entryRow(title: "仪表固件", subtitle: "扫描仪表二维码后查询", systemImage: "qrcode.viewfinder")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
                 FirmwareHistoryView(mode: .dashboardOnly).environmentObject(env)
             } label: {
-                entryRow(title: "仪表历史固件", subtitle: "当前车型仪表固件", systemImage: "rectangle.on.rectangle.angled")
+                entryRow(title: "仪表历史固件", subtitle: "当前车型 LCM / 仪表固件", systemImage: "rectangle.on.rectangle.angled")
             }
             .buttonStyle(.plain)
 
             NavigationLink {
                 FirmwareHistoryView(mode: .all).environmentObject(env)
             } label: {
-                entryRow(title: "全部历史固件", subtitle: "电子 / TCS / 仪表等", systemImage: "shippingbox")
+                entryRow(title: "全部历史固件", subtitle: "PKE / TCS / 仪表等", systemImage: "shippingbox")
             }
             .buttonStyle(.plain)
         }

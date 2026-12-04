@@ -183,18 +183,14 @@ struct HomeView: View {
     }
 
     private var lockText: String {
-        if let locked = env.ble.lockState {
-            return locked ? "已上锁" : "已解锁"
-        }
-        guard let locked = telemetry.isLocked else { return "状态未知" }
+        // 云端 `lock` 字段经常滞后，官方首页也只在 BLE 回调里更新锁状态。
+        // 这里只信 BLE，未连接时显示「状态未知」，避免一直误报「已解锁」。
+        guard let locked = env.ble.lockState else { return "状态未知" }
         return locked ? "已上锁" : "已解锁"
     }
 
     private var lockColor: Color {
-        if let locked = env.ble.lockState {
-            return locked ? Theme.Palette.success : Theme.Palette.warning
-        }
-        guard let locked = telemetry.isLocked else { return Theme.Palette.textSecondary }
+        guard let locked = env.ble.lockState else { return Theme.Palette.textSecondary }
         return locked ? Theme.Palette.success : Theme.Palette.warning
     }
 
@@ -245,6 +241,7 @@ struct HomeView: View {
                 actionButton("座桶", "carseat.left.fill") { perform(.seat) }
                 actionButton("油箱盖", "fuelpump.fill") { perform(.fuelTank) }
                 actionButton("授权管理", "person.badge.key.fill") { showAuth = true }
+                actionButton("寻车", "location.fill") { showLocation = true }
             }
         }
     }
