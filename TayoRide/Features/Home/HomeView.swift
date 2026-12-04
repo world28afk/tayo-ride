@@ -14,6 +14,7 @@ struct HomeView: View {
             ScrollView {
                 VStack(spacing: Theme.Spacing.lg) {
                     greeting
+                    channelBanner
                     heroCard
                     quickStats
                     connectionCard
@@ -76,6 +77,27 @@ struct HomeView: View {
         case .scanning, .connecting: return Theme.Palette.warning
         case .bluetoothOff, .unauthorized: return Theme.Palette.danger
         case .idle: return Theme.Palette.textSecondary.opacity(0.4)
+        }
+    }
+
+    /// Web 通道（sys=212）只有消息权限，车辆接口会返回 401，这里明确提示。
+    @ViewBuilder
+    private var channelBanner: some View {
+        if env.session.session?.channel == "212" {
+            Card {
+                HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.Palette.warning)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("当前为网页通道登录")
+                            .font(Theme.Font.headline)
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                        Text("网页通道只能读取消息，车辆与固件接口需要 App 通道权限。若车辆信息为空，请退出后重试。")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                }
+            }
         }
     }
 

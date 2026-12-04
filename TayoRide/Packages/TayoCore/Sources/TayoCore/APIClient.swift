@@ -62,6 +62,8 @@ public struct LoginSession: Codable, Equatable, Sendable {
     public let tokenType: String?
     public let userId: String?
     public let userName: String?
+    /// 登录通道：`209` = App 通道（有车辆权限），`212` = Web 通道（仅消息权限）。
+    public let channel: String?
 
     public init(
         accessToken: String,
@@ -69,7 +71,8 @@ public struct LoginSession: Codable, Equatable, Sendable {
         expiresIn: Int? = nil,
         tokenType: String? = nil,
         userId: String? = nil,
-        userName: String? = nil
+        userName: String? = nil,
+        channel: String? = nil
     ) {
         self.accessToken = accessToken
         self.refreshToken = refreshToken
@@ -77,7 +80,11 @@ public struct LoginSession: Codable, Equatable, Sendable {
         self.tokenType = tokenType
         self.userId = userId
         self.userName = userName
+        self.channel = channel
     }
+
+    /// 是否拿到了 App 通道令牌（决定能否访问车辆接口）。
+    public var hasVehicleScope: Bool { channel == "209" }
 }
 
 public enum APIError: Error, LocalizedError {
@@ -119,7 +126,7 @@ public final class APIClient {
         public init(
             baseURL: URL = APIEndpoint.productionBaseURL,
             basicAuthorization: String = "Basic dGF5by1jbG91ZC1kcnAtZ2F0ZXdheToyMDI0QFRheW8u",
-            brand: String = "209",
+            brand: String = "升仕",
             language: String = "CH",
             timeout: TimeInterval = 20,
             appVersion: String = "1.67",
@@ -149,6 +156,25 @@ public final class APIClient {
     // MARK: - 登录
 
     public func login(account: String, password: String) async throws -> LoginSession {
+        // 先试 App 通道（sys=209，MD5 口令 + 设备签名），失败再退回 Web 通道（sys=212，明文口令）。
+        var lastError: Error?
+        for channel in LoginChannel.allCases {
+            do {
+                return try await performLogin(account: account, password: password, channel: channel)
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError ?? APIError.server("登录失败")
+    }
+
+    /// 登录通道。App 通道能拿到车辆权限，Web 通道只拿到消息权限。
+    public enum LoginChannel: String, CaseIterable, Sendable {
+        case app = "209"
+        case web = "212"
+    }
+
+    private func performLogin(account: String, password: String, channel: LoginChannel) async throws -> LoginSession {
         var request = URLRequest(url: url(for: APIEndpoint.token))
         request.httpMethod = "POST"
         request.timeoutInterval = configuration.timeout
@@ -156,33 +182,49 @@ public final class APIClient {
         request.setValue(configuration.basicAuthorization, forHTTPHeaderField: "Authorization")
         applyCommonHeaders(to: &request)
 
-        let form = [
+        var form = [
             "grant_type": "password",
             "usercode": account,
-            "credential": password,
             "brand": configuration.brand,
             "lang": configuration.language,
-            "sys": "209"
+            "sys": channel.rawValue
         ]
+        switch channel {
+        case .app:
+            form["credential"] = MD5.hex(password)
+            form["deviceSign"] = deviceSign()
+        case .web:
+            form["credential"] = password
+        }
         request.httpBody = Self.formEncode(form).data(using: .utf8)
 
         let (data, response) = try await session.data(for: request)
         try Self.validate(data: data, response: response)
         let json = JSONObject(any: try JSONSerialization.jsonObject(with: data))
-        guard let token = json?.string("access_token", "accessToken", "token") else {
+        guard let token = json?.string("access_token", "accessToken", "token")
+                ?? json?.object("data")?.string("accessToken", "access_token", "token") else {
             throw APIError.server(json?.string("msg", "message", "error_description") ?? "登录失败")
         }
 
+        let userObject = json?.object("data")?.object("user") ?? json?.object("user")
         let sessionResult = LoginSession(
             accessToken: token,
-            refreshToken: json?.string("refresh_token", "refreshToken"),
+            refreshToken: json?.string("refresh_token", "refreshToken")
+                ?? json?.object("data")?.string("refreshToken", "refresh_token"),
             expiresIn: json?.int("expires_in", "expiresIn"),
             tokenType: json?.string("token_type", "tokenType"),
-            userId: json?.string("userId", "user_id", "usercode"),
-            userName: json?.string("userName", "username", "name")
+            userId: userObject?.string("code", "userId", "user_id") ?? json?.string("userId", "user_id"),
+            userName: userObject?.string("nickName", "name", "userName") ?? json?.string("userName", "username", "name"),
+            channel: channel.rawValue
         )
         self.token = token
         return sessionResult
+    }
+
+    /// 设备签名：`01:` + MD5(设备号 + 机型 + 版本)。
+    private func deviceSign() -> String {
+        let raw = configuration.deviceId + configuration.deviceModel + configuration.appVersion
+        return "01:" + MD5.hex(raw)
     }
 
     // MARK: - 通用请求

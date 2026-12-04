@@ -58,6 +58,7 @@ public final class SessionStore: ObservableObject {
         static let token = "session.token"
         static let refresh = "session.refresh"
         static let user = "session.user"
+        static let channel = "session.channel"
         static let currentVehicle = "session.currentVehicle"
     }
 
@@ -66,7 +67,8 @@ public final class SessionStore: ObservableObject {
             session = LoginSession(
                 accessToken: token,
                 refreshToken: Keychain.get(Keys.refresh),
-                userId: Keychain.get(Keys.user)
+                userId: Keychain.get(Keys.user),
+                channel: Keychain.get(Keys.channel)
             )
         }
         currentVehicleID = UserDefaults.standard.string(forKey: Keys.currentVehicle)
@@ -86,6 +88,7 @@ public final class SessionStore: ObservableObject {
         Keychain.set(session.accessToken, for: Keys.token)
         if let refresh = session.refreshToken { Keychain.set(refresh, for: Keys.refresh) }
         if let user = session.userId { Keychain.set(user, for: Keys.user) }
+        if let channel = session.channel { Keychain.set(channel, for: Keys.channel) }
     }
 
     public func update(vehicles: [Vehicle]) {
@@ -102,5 +105,6 @@ public final class SessionStore: ObservableObject {
         Keychain.remove(Keys.token)
         Keychain.remove(Keys.refresh)
         Keychain.remove(Keys.user)
+        Keychain.remove(Keys.channel)
     }
 }

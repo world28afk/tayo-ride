@@ -46,13 +46,25 @@ Basic 值解码为：`tayo-cloud-drp-gateway:2024@Tayo.`
 | 字段 | 值 |
 | --- | --- |
 | `grant_type` | `password` |
-| `usercode` | 账号 |
-| `credential` | 密码 |
-| `brand` | `209` |
+| `usercode` | 账号（手机号） |
+| `credential` | App 通道：MD5(密码)；Web 通道：明文密码 |
+| `brand` | `升仕`（两字中文，UTF-8） |
 | `lang` | `CH` |
-| `sys` | `209`（平台枚举，仅此值被接受） |
+| `sys` | `209` = App 通道，`212` = Web 通道 |
+| `deviceSign` | 仅 App 通道：`01:` + MD5(设备号 + 机型 + 版本) |
 
-响应取 `access_token`（兼容 `accessToken` / `token`）。
+**两个通道的区别（实测）**：
+
+| 通道 | 结果 | 令牌 scope |
+| --- | --- | --- |
+| `sys=209`（App） | 401「非法请求」 | 需要 mPaaS RPC 签名，纯 HTTP 拿不到 |
+| `sys=212`（Web） | **200 成功** | `message.read` / `message.write` |
+
+Web 通道能登录、能拿 `accessToken` / `refreshToken` / 用户信息，但 `/pkeapp/**` 车辆接口会返回
+`401 当前资源无权限`（scope 不足）。App 通道的令牌才有车辆权限。
+
+App 通道的 401 与 mPaaS RPC（`DTRpcClient` / `x-mpaas-sign`）有关，尚未打通；
+`APIClient.login` 目前先试 App 通道、失败自动回退 Web 通道，并在首页提示权限受限。
 
 ### 2.2 业务请求
 
