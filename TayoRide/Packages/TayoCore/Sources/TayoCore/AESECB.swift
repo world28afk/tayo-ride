@@ -1,10 +1,14 @@
 import Foundation
 import CommonCrypto
 
-/// AES-128-ECB + PKCS7，与原 App 的 `+[AESManager AES128Encrypt:key:]` 完全一致。
+/// AES-128-ECB，与原 App 的 `+[AESManager AES128Encrypt:key:]` 一致。
 ///
-/// 原实现使用 `CCCrypt(kCCEncrypt, kCCAlgorithmAES128, kCCOptionECBMode, ...)`，
-/// 密钥取字符串前 16 字节、不足补 0；此处保持同一语义以便与车机互通。
+/// 原实现调用 `CCCrypt(..., options: kCCOptionECBMode, ...)`，**没有开 PKCS7**，
+/// 因此要求明文长度为 16 的整数倍，否则返回 `kCCAlignmentError (-4303)`。
+/// 真实 PKE 码为 16 字符，十六进制后正好 16 字节，天然对齐。
+///
+/// 这里对非对齐输入补零到下一个块边界：与「必须对齐才能用」的原始行为等价，
+/// 但不会崩溃，便于处理异常数据。
 public enum AESECB {
 
     public enum Error: Swift.Error {
@@ -29,12 +33,18 @@ public enum AESECB {
             for i in 0..<count { keyBytes[i] = raw[i] }
         }
 
-        let outputCapacity = input.count + kCCBlockSizeAES128
+        var data = input
+        let remainder = data.count % kCCBlockSizeAES128
+        if remainder != 0 {
+            data.append(Data(repeating: 0, count: kCCBlockSizeAES128 - remainder))
+        }
+
+        let outputCapacity = data.count + kCCBlockSizeAES128
         var output = [UInt8](repeating: 0, count: outputCapacity)
         var moved = 0
 
         let status = keyBytes.withUnsafeBufferPointer { keyPointer in
-            input.withUnsafeBytes { inputRaw in
+            data.withUnsafeBytes { inputRaw in
                 output.withUnsafeMutableBufferPointer { outputPointer in
                     CCCrypt(
                         operation,
@@ -44,7 +54,7 @@ public enum AESECB {
                         kCCKeySizeAES128,
                         nil,
                         inputRaw.baseAddress,
-                        input.count,
+                        data.count,
                         outputPointer.baseAddress,
                         outputCapacity,
                         &moved

@@ -4,12 +4,14 @@ import Foundation
 ///
 /// 原实现步骤（注意：被加密的明文是 `pkeCode` 本身，不是业务参数；
 /// 业务参数由 `mark` 明文表达）：
-/// 1. `enc1 = AES128Encrypt(mcuid, key: "TAYOBTa1YCWc2gTS")`
+/// 1. `enc1 = AES128Encrypt(mcuid, key: "TAYOBTa1YCWc2gTS")` —— ECB，无 PKCS7
 /// 2. `enc2 = AES128Encrypt2(enc1, key: randomCode)` —— 用 randomCode 前 4 字节
 ///    异或 enc1 密文的第 12..16 字节
 /// 3. `pkeHex = hex(pkeCode)`，长度 ≤ 15 时右补 "00" 到 16 字符
 /// 4. `enc3 = AES128Encrypt(pkeHex, key: enc2)`
 /// 5. 帧载荷 = `hex(enc3)`
+///
+/// 前提：`pkeCode` 长度需为 16（十六进制后 16 字节），否则与原实现不对齐。
 public enum BLEPayloadCipher {
 
     /// 传输层固定密钥（原 App 硬编码字符串）。

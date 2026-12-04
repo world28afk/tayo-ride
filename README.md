@@ -81,7 +81,7 @@ swift test
 | BLE 服务 | Nordic UART `6E400001/2/3` |
 | 帧格式 | `*BT,<pke>,10,<channel>,<mark>[,<payload>]#` |
 | 控制指令 | mark `1` 上锁 / `2` 解锁 / `5` 油箱盖 / `6` 座垫 / `7` 握手 |
-| 签名 | AES-128-ECB/PKCS7，密钥 `TAYOBTa1YCWc2gTS` + 随机码异或 |
+| 签名 | AES-128-ECB（无填充），密钥 `TAYOBTa1YCWc2gTS` + 随机码异或 |
 | 云端 | `https://tbox.zontesmotor.com/zontespkeapp/api` |
 | 登录 | `POST /auth/oauth2/token`，Basic + `grant_type=password` |
 | 固件 | `getFirmWareHistory` / `getFirmWareList/redis` / `getInstrumentList` |
@@ -90,8 +90,8 @@ swift test
 固定测试向量（Swift 单测与 Python 参考实现共用）：
 
 ```
-pke=PKE1234567890  mcuid=a1b2c3d4e5f60718293a4b5c6d7e8f90  random=1a2b3c4d
-signature=55e8de4e737072da5c5268d5b30dbf9c
+pke=PKE1234567890AB  mcuid=a1b2c3d4e5f60718293a4b5c6d7e8f90  random=1a2b3c4d
+signature=05ecb06d2ba643ba6231f70c6553ceff
 ```
 
 细节：[03-BLE协议规范](docs/03-BLE协议规范.md) · [04-云端API规范](docs/04-云端API规范.md)

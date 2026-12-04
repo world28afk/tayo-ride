@@ -64,13 +64,14 @@ final class ProtocolTests: XCTestCase {
 final class CipherTests: XCTestCase {
 
     /// 由 tools/proto_ref.py 生成的固定向量，两端必须一致。
+    /// PKE 码必须是 16 字符（十六进制后 16 字节），否则与原实现不对齐。
     func testSignatureVector() throws {
         let signature = try BLEPayloadCipher.signature(
-            pkeCode: "PKE1234567890",
+            pkeCode: "PKE1234567890AB",
             mcuid: "a1b2c3d4e5f60718293a4b5c6d7e8f90",
             randomCode: "1a2b3c4d"
         )
-        XCTAssertEqual(signature, "55e8de4e737072da5c5268d5b30dbf9c")
+        XCTAssertEqual(signature, "05ecb06d2ba643ba6231f70c6553ceff")
     }
 
     func testInvalidInputs() {
@@ -87,7 +88,8 @@ final class CipherTests: XCTestCase {
         let plain = Data("hello tayo".utf8)
         let encrypted = try AESECB.encrypt(plain, key: key)
         XCTAssertEqual(encrypted.count % 16, 0)
-        XCTAssertEqual(try AESECB.decrypt(encrypted, key: key), plain)
+        let decrypted = try AESECB.decrypt(encrypted, key: key)
+        XCTAssertEqual(decrypted.prefix(plain.count), plain)
     }
 }
 

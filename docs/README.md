@@ -51,4 +51,4 @@
 | 传输层 AES 密钥 | `TAYOBTa1YCWc2gTS` |
 | 云端基址 | `https://tbox.zontesmotor.com/zontespkeapp/api` |
 | OTA 地址 | `192.168.3.1:8081` |
-| 签名测试向量 | `55e8de4e737072da5c5268d5b30dbf9c` |
+| 签名测试向量 | `05ecb06d2ba643ba6231f70c6553ceff` |

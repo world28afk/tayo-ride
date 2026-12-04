@@ -126,7 +126,7 @@
 则：
 
 ```
-enc1 = AES128-ECB-PKCS7( bytes(M), key = bytes(K0) )
+enc1 = AES128-ECB( bytes(M), key = bytes(K0) )   # 无填充，长度须为 16 的倍数
         // 返回十六进制串
 
 enc2 = enc1 的字节数组，把 [12..16) 与 bytes(R)[0..4) 逐字节异或
@@ -136,7 +136,7 @@ pkeHex = hex( bytes(P) )
 if len(pkeHex) <= 15:
     pkeHex 右补 "00" 直到 16 个字符
 
-enc3 = AES128-ECB-PKCS7( bytes(pkeHex), key = bytes(enc2) )
+enc3 = AES128-ECB( bytes(pkeHex), key = bytes(enc2) )
         // 返回十六进制串
 
 signature = enc3
@@ -147,11 +147,11 @@ signature = enc3
 ### 5.2 固定测试向量
 
 ```
-pkeCode    = "PKE1234567890"
+pkeCode    = "PKE1234567890AB"          # 必须 16 字符
 mcuid      = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
 randomCode = "1a2b3c4d"
 
-signature  = "55e8de4e737072da5c5268d5b30dbf9c"
+signature  = "05ecb06d2ba643ba6231f70c6553ceff"
 ```
 
 该向量同时存在于：
@@ -165,7 +165,7 @@ signature  = "55e8de4e737072da5c5268d5b30dbf9c"
 
 | 坑 | 说明 |
 | --- | --- |
-| 用了 CBC | 原版是 `kCCOptionECBMode`，无 IV |
+| 用了 CBC 或 PKCS7 | 原版是 `kCCOptionECBMode`，无 IV、**无填充**；明文长度须为 16 的倍数，否则 CCCrypt 返回 -4303 |
 | 密钥补零方向 | 密钥不足 16 字节时**右侧**补 0 |
 | 异或位置 | 是密文的第 12..16 字节，不是明文 |
 | 补零长度 | `pkeHex` 补到 **16 个十六进制字符**（8 字节），不是 16 字节 |
