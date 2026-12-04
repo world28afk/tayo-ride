@@ -1,0 +1,103 @@
+name: iOS Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests:
+    name: TayoCore 单元测试
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: 运行单元测试
+        working-directory: TayoRide/Packages/TayoCore
+        run: swift test
+
+  build:
+    name: 构建 App
+    runs-on: macos-15
+    needs: core-tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        working-directory: TayoRide
+        run: xcodegen generate
+
+      - name: 编译（模拟器）
+        working-directory: TayoRide
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project TayoRide.xcodeproj \
+            -scheme TayoRide \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tail -n 200
+
+      - name: 编译（真机，未签名）
+        working-directory: TayoRide
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project TayoRide.xcodeproj \
+            -scheme TayoRide \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tail -n 200
+
+      - name: 打包未签名 IPA
+        working-directory: TayoRide
+        run: |
+          set -euo pipefail
+          APP_PATH="build/Build/Products/Release-iphoneos/TayoRide.app"
+          test -d "$APP_PATH"
+          rm -rf out && mkdir -p out/Payload
+          cp -R "$APP_PATH" out/Payload/
+          cd out
+          zip -qry ../TayoRide-unsigned.ipa Payload
+          cd ..
+          ls -lh TayoRide-unsigned.ipa
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist"
+
+      - name: 打包模拟器 App
+        working-directory: TayoRide
+        run: |
+          set -euo pipefail
+          APP_PATH="build/Build/Products/Debug-iphonesimulator/TayoRide.app"
+          test -d "$APP_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" TayoRide-simulator.zip
+          ls -lh TayoRide-simulator.zip
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: TayoRide-build
+          path: |
+            TayoRide/TayoRide-unsigned.ipa
+            TayoRide/TayoRide-simulator.zip
+          retention-days: 30

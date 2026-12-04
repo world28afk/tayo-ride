@@ -1,0 +1,256 @@
+import Foundation
+
+/// 升仕云端接口定义（逆向自 1.67 版）。
+///
+/// 基址：`https://tbox.zontesmotor.com/zontespkeapp/api`
+/// 鉴权：登录接口用 Basic + 表单；业务接口用响应里的 token 放入 `X-Token`。
+public enum APIEndpoint {
+
+    public static let productionBaseURL = URL(string: "https://tbox.zontesmotor.com/zontespkeapp/api")!
+    public static let stagingBaseURL = URL(string: "https://www.ifino.com:8081/zontespkeapp/api")!
+
+    /// 登录（OAuth2 password grant）
+    public static let token = "/auth/oauth2/token"
+
+    // 车辆
+    public static let myMotorList = "/pkeapp/motor/getMyMotorList"
+    public static let changeMotor = "/pkeapp/motor/changeMotor"
+    public static let homeData = "/pkeapp/gx/pke/carData/getHomeData"
+    public static let userCenterData = "/pkeapp/gx/pke/carData/getUserCenterData"
+    public static let menu = "/pkeapp/gx/pke/carData/getMenu"
+    public static let authMenuList = "/pkeapp/gx/pke/carData/getAuthMenuList"
+    public static let dataService = "/pkeapp/gx/pke/carData/getDataService"
+    public static let motorRemarkName = "/pkeapp/gx/pke/carData/motorRemarkName"
+    public static let pkeFaultJson = "/pkeapp/gx/pke/carData/pkeFaultJson"
+    public static let appVersion = "/pkeapp/gx/pke/carData/getAppVersion"
+
+    // 固件
+    public static let firmwareHistory = "/pkeapp/gx/pke/version/getFirmWareHistory"
+    public static let firmwareList = "/pkeapp/gx/pke/version/getFirmWareList/redis"
+    public static let firmwareByID = "/pkeapp/gx/pke/version/getFirmwareByID"
+    public static let instrumentList = "/pkeapp/gx/pke/version/getInstrumentList"
+    public static let fileBaseURL = "/pkeapp/file/baseUrl"
+
+    // 升级预约
+    public static let bookUpgradeTime = "/pkeapp/gx/pke/version/pushtime/bookUpgradeTime"
+    public static let cancelBookUpgradeTime = "/pkeapp/gx/pke/version/pushtime/cancelBookUpgradeTime"
+    public static let getBookUpgradeTime = "/pkeapp/gx/pke/version/pushtime/getBookUpgradeTime"
+
+    // 授权 / 钥匙
+    public static let authorizationList = "/pkeapp/gx/pke/authorization/getList"
+    public static let addAuthorization = "/pkeapp/gx/pke/authorization/addAuthorization"
+    public static let cancelAuthorization = "/pkeapp/gx/pke/authorization/cancelAuthorization"
+    public static let authHistoryList = "/pkeapp/gx/pke/authorization/getAuthHistoryList"
+    public static let authorizedHistoryList = "/pkeapp/gx/pke/authorization/getAuthorizedHistoryList"
+    public static let applyClearKey = "/pkeapp/gx/pke/replacePart/applyClearKey"
+
+    // 消息
+    public static let alertMessage = "/pkeapp/message/getAlertMessage"
+    public static let notice = "/pkeapp/message/getNotice"
+    public static let hideNotification = "/pkeapp/message/hideNotification"
+
+    // 轨迹
+    public static let selectLocation = "/pkeapp/hbaseLocation/selectByCarCodeHbase"
+    public static let deleteLocation = "/pkeapp/hbaseLocation/deleteByCarCodeHbase"
+}
+
+/// 登录结果。
+public struct LoginSession: Codable, Equatable, Sendable {
+    public let accessToken: String
+    public let refreshToken: String?
+    public let expiresIn: Int?
+    public let tokenType: String?
+    public let userId: String?
+    public let userName: String?
+
+    public init(
+        accessToken: String,
+        refreshToken: String? = nil,
+        expiresIn: Int? = nil,
+        tokenType: String? = nil,
+        userId: String? = nil,
+        userName: String? = nil
+    ) {
+        self.accessToken = accessToken
+        self.refreshToken = refreshToken
+        self.expiresIn = expiresIn
+        self.tokenType = tokenType
+        self.userId = userId
+        self.userName = userName
+    }
+}
+
+public enum APIError: Error, LocalizedError {
+    case notLoggedIn
+    case invalidResponse
+    case server(String)
+    case http(Int)
+    case decoding(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notLoggedIn: return "请先登录"
+        case .invalidResponse: return "服务器返回格式异常"
+        case .server(let message): return message
+        case .http(let code): return "请求失败（HTTP \(code)）"
+        case .decoding(let detail): return "数据解析失败：\(detail)"
+        }
+    }
+}
+
+/// 轻量 API 客户端。
+///
+/// 只依赖 Foundation，方便在单元测试里注入 `URLSession` 与固定 token。
+public final class APIClient {
+
+    public struct Configuration: Sendable {
+        public var baseURL: URL
+        public var basicAuthorization: String
+        public var brand: String
+        public var language: String
+        public var timeout: TimeInterval
+
+        public init(
+            baseURL: URL = APIEndpoint.productionBaseURL,
+            basicAuthorization: String = "Basic dGF5by1jbG91ZC1kcnAtZ2F0ZXdheToyMDI0QFRheW8u",
+            brand: String = "209",
+            language: String = "CH",
+            timeout: TimeInterval = 20
+        ) {
+            self.baseURL = baseURL
+            self.basicAuthorization = basicAuthorization
+            self.brand = brand
+            self.language = language
+            self.timeout = timeout
+        }
+    }
+
+    public var configuration: Configuration
+    public var token: String?
+    private let session: URLSession
+
+    public init(configuration: Configuration = .init(), session: URLSession = .shared) {
+        self.configuration = configuration
+        self.session = session
+    }
+
+    // MARK: - 登录
+
+    public func login(account: String, password: String) async throws -> LoginSession {
+        var request = URLRequest(url: url(for: APIEndpoint.token))
+        request.httpMethod = "POST"
+        request.timeoutInterval = configuration.timeout
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue(configuration.basicAuthorization, forHTTPHeaderField: "Authorization")
+
+        let form = [
+            "grant_type": "password",
+            "usercode": account,
+            "credential": password,
+            "brand": configuration.brand,
+            "lang": configuration.language,
+            "sys": "209"
+        ]
+        request.httpBody = Self.formEncode(form).data(using: .utf8)
+
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(response)
+        let json = JSONObject(any: try JSONSerialization.jsonObject(with: data))
+        guard let token = json?.string("access_token", "accessToken", "token") else {
+            throw APIError.server(json?.string("error_description", "msg", "message") ?? "登录失败")
+        }
+
+        let sessionResult = LoginSession(
+            accessToken: token,
+            refreshToken: json?.string("refresh_token", "refreshToken"),
+            expiresIn: json?.int("expires_in", "expiresIn"),
+            tokenType: json?.string("token_type", "tokenType"),
+            userId: json?.string("userId", "user_id", "usercode"),
+            userName: json?.string("userName", "username", "name")
+        )
+        self.token = token
+        return sessionResult
+    }
+
+    // MARK: - 通用请求
+
+    @discardableResult
+    public func post(
+        path: String,
+        form: [String: String] = [:],
+        extraHeaders: [String: String] = [:]
+    ) async throws -> JSONObject {
+        guard let token else { throw APIError.notLoggedIn }
+
+        var request = URLRequest(url: url(for: path))
+        request.httpMethod = "POST"
+        request.timeoutInterval = configuration.timeout
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue(token, forHTTPHeaderField: "X-Token")
+        for (key, value) in extraHeaders {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+        request.httpBody = Self.formEncode(form).data(using: .utf8)
+
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(response)
+        guard let json = JSONObject(any: try JSONSerialization.jsonObject(with: data)) else {
+            throw APIError.invalidResponse
+        }
+        if let code = json.int("code", "status", "resultCode"), code != 0, code != 200 {
+            throw APIError.server(json.string("msg", "message", "error") ?? "请求失败（\(code)）")
+        }
+        return json
+    }
+
+    public func get(
+        path: String,
+        query: [String: String] = [:]
+    ) async throws -> JSONObject {
+        guard let token else { throw APIError.notLoggedIn }
+        var components = URLComponents(
+            url: url(for: path),
+            resolvingAgainstBaseURL: false
+        )
+        if !query.isEmpty {
+            components?.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        }
+        guard let url = components?.url else { throw APIError.invalidResponse }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = configuration.timeout
+        request.setValue(token, forHTTPHeaderField: "X-Token")
+
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(response)
+        guard let json = JSONObject(any: try JSONSerialization.jsonObject(with: data)) else {
+            throw APIError.invalidResponse
+        }
+        return json
+    }
+
+    // MARK: - Helpers
+
+    /// 拼接基址与路径，避免 `appendingPathComponent` 对前导斜杠的重复处理。
+    public func url(for path: String) -> URL {
+        var base = configuration.baseURL.absoluteString
+        while base.hasSuffix("/") { base.removeLast() }
+        let suffix = path.hasPrefix("/") ? path : "/" + path
+        return URL(string: base + suffix) ?? configuration.baseURL
+    }
+
+    public static func formEncode(_ form: [String: String]) -> String {
+        form
+            .map { key, value in
+                let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
+                let encodedValue = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
+                return "\(encodedKey)=\(encodedValue)"
+            }
+            .joined(separator: "&")
+    }
+
+    private static func validate(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else { throw APIError.http(http.statusCode) }
+    }
+}

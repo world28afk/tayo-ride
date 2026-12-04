@@ -1,0 +1,191 @@
+# 云端 API 规范
+
+> 来源：`ZTAPIServiceManager` 反汇编 + 二进制常量
+> 实现：`TayoRide/Packages/TayoCore/Sources/TayoCore/APIClient.swift`、`Services/API/APIService.swift`
+
+---
+
+## 1. 环境
+
+| 环境 | 基址 |
+| --- | --- |
+| 生产 | `https://tbox.zontesmotor.com/zontespkeapp/api` |
+| 测试 | `https://www.ifino.com:8081/zontespkeapp/api` |
+
+> 旧域名 `https://m.zontes.com/BoxApp/ashx/...` 仍出现在二进制里，属于历史接口（H5 与旧版 App），新接口已迁移到 `tbox` 域。
+
+---
+
+## 2. 鉴权
+
+### 2.1 登录
+
+```
+POST /auth/oauth2/token
+Content-Type: application/x-www-form-urlencoded
+Authorization: Basic dGF5by1jbG91ZC1kcnAtZ2F0ZXdheToyMDI0QFRheW8u
+```
+
+Basic 值解码为：`tayo-cloud-drp-gateway:2024@Tayo.`
+
+表单字段：
+
+| 字段 | 值 |
+| --- | --- |
+| `grant_type` | `password` |
+| `usercode` | 账号 |
+| `credential` | 密码 |
+| `brand` | `209` |
+| `lang` | `CH` |
+| `sys` | `209` |
+
+响应取 `access_token`（兼容 `accessToken` / `token`）。
+
+### 2.2 业务请求
+
+```
+POST /pkeapp/...
+Content-Type: application/x-www-form-urlencoded
+X-Token: <access_token>
+```
+
+> 令牌头字段就是 `X-Token`，不是标准的 `Authorization: Bearer`。
+
+---
+
+## 3. 接口清单
+
+> 路径均为相对基址。参数列为反汇编中可确认的字段，未确认的标注「待抓包」。
+
+### 3.1 车辆
+
+| 方法 | 路径 | 主要参数 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/pkeapp/motor/getMyMotorList` | — | 我的车辆列表 |
+| POST | `/pkeapp/motor/changeMotor` | `pkeCode` | 切换当前车辆 |
+| POST | `/pkeapp/gx/pke/carData/getHomeData` | — | 首页聚合数据 |
+| POST | `/pkeapp/gx/pke/carData/getUserCenterData` | — | 我的页面数据 |
+| POST | `/pkeapp/gx/pke/carData/getMenu` | — | 菜单 |
+| POST | `/pkeapp/gx/pke/carData/getAuthMenuList` | — | 授权菜单 |
+| POST | `/pkeapp/gx/pke/carData/getDataService` | — | 数据服务开关 |
+| POST | `/pkeapp/gx/pke/carData/motorRemarkName` | `pkeCode`, `remarkName` | 车辆备注 |
+| POST | `/pkeapp/gx/pke/carData/pkeFaultJson` | `pkeCode` | PKE 故障码 |
+| POST | `/pkeapp/gx/pke/carData/getAppVersion` | `sys` | App 版本 |
+
+### 3.2 固件
+
+| 方法 | 路径 | 主要参数 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/pkeapp/gx/pke/version/getFirmWareList/redis` | `pkeCode` | 可升级固件 |
+| POST | `/pkeapp/gx/pke/version/getFirmWareHistory` | `pkeCode` | **历史固件**（需求 4/5） |
+| POST | `/pkeapp/gx/pke/version/getInstrumentList` | `itemCode` | 仪表固件目录 |
+| POST | `/pkeapp/gx/pke/version/getFirmwareByID` | `firmwareID` | 固件详情 |
+| POST | `/pkeapp/file/baseUrl` | — | 文件下载基址 |
+| POST | `/pkeapp/gx/pke/version/pushtime/bookUpgradeTime` | `version`, `pkeCode`, `fadongji`, `userId`, `userName`, `bookUpgradeTime` | 预约升级 |
+| POST | `/pkeapp/gx/pke/version/pushtime/cancelBookUpgradeTime` | `version`, `pkeCode`, `fadongji`, `userId` | 取消预约 |
+| POST | `/pkeapp/gx/pke/version/pushtime/getBookUpgradeTime` | `version`, `pkeCode`, `fadongji`, `userId` | 查询预约 |
+
+### 3.3 授权 / 钥匙
+
+| 方法 | 路径 | 主要参数 |
+| --- | --- | --- |
+| POST | `/pkeapp/gx/pke/authorization/getList` | — |
+| POST | `/pkeapp/gx/pke/authorization/addAuthorization` | `carId`, `phoneCode`, `startTime`, `endTime`, `password` |
+| POST | `/pkeapp/gx/pke/authorization/cancelAuthorization` | `authId` |
+| POST | `/pkeapp/gx/pke/authorization/getAuthHistoryList` | `pageNum`, `pageSize` |
+| POST | `/pkeapp/gx/pke/authorization/getAuthorizedHistoryList` | `pageNum`, `pageSize` |
+| POST | `/pkeapp/gx/pke/replacePart/applyClearKey` | `reason`, `pkeCode` |
+| POST | `/pkeapp/gx/pke/loginInfo/isDifferentDevice` | — |
+
+### 3.4 消息
+
+| 方法 | 路径 | 主要参数 |
+| --- | --- | --- |
+| POST | `/pkeapp/message/getAlertMessage` | — |
+| POST | `/pkeapp/message/getNotice` | — |
+| POST | `/pkeapp/message/hideNotification` | `messageId` |
+
+### 3.5 轨迹
+
+| 方法 | 路径 | 主要参数 |
+| --- | --- | --- |
+| POST | `/pkeapp/hbaseLocation/selectByCarCodeHbase` | `carCode`, `startTime`, `endTime` |
+| POST | `/pkeapp/hbaseLocation/deleteByCarCodeHbase` | `carCode`, `startDateTime`, `endDateTime` |
+
+> 历史版本还有 `getHistoryPathNew`（`m.zontes.com/BoxApp/ashx/Common/common.ashx`），返回结构与 HBase 接口不同，新版只保留 HBase 接口。
+
+---
+
+## 4. 响应结构
+
+云端返回并非统一包装，实际见过三种：
+
+```json
+{ "code": 0, "msg": "ok", "data": { ... } }
+{ "resultCode": 200, "message": "ok", "result": [ ... ] }
+[ { ... }, { ... } ]
+```
+
+因此 `APIClient` 只做「HTTP 200 + 能解析成 JSON」的校验，业务错误码交给 `JSONObject` 容错读取：
+
+- 业务码：`code` / `status` / `resultCode`，非 0/200 抛错
+- 错误文案：`msg` / `message` / `error`
+- 列表：依次尝试 `data` / `list` / `rows` / `result`
+
+### 4.1 字段命名容错
+
+同一字段在不同接口里出现过 `pkeCode` / `PKECode` / `pkecode` 三种写法，因此 `JSONObject.string("pkeCode", "PKECode", "pkecode", "PkeCode")` 采用候选键名读取。
+
+新增字段时**只加候选键名，不要改调用方**，这是长期维护的关键约定。
+
+---
+
+## 5. 固件字段映射
+
+`getFirmWareHistory` / `getFirmWareList` 的条目字段与 `FirmwareItem` 的对应：
+
+| 云端字段（候选） | 模型字段 | 说明 |
+| --- | --- | --- |
+| `firmwareID` / `id` | `id` | 唯一键 |
+| `versionName` / `version` | `versionName` | 展示版本 |
+| `versionCode` | `versionCode` | 排序用 |
+| `iType` / `type` | `type` | 见下 |
+| `itemCode` | `modelCode` | 车型过滤 |
+| `firmware` / `firmwarePath` / `url` | `downloadURL` | 下载地址 |
+| `crc32` / `crcCode` | `crc32` | 校验 |
+| `fileSize` / `size` | `fileSize` | 校验 |
+| `versionDescr` / `descr` | `releaseNotes` | 更新说明 |
+| `createTime` | `createdAt` | 发布时间 |
+
+`iType` 到 `FirmwareType` 的映射（`FirmwareType.from(rawType:)`）：
+
+- 含 `meter` / `dash` / `instrument`，或值为 `1` → 仪表
+- 含 `ecu`，或值为 `2` → ECU
+- 含 `pke`，或值为 `3` → PKE
+- 其余 → 其他
+
+> 若实车返回的 `iType` 不是上述约定，只需改这一个函数。
+
+---
+
+## 6. 错误处理约定
+
+| 场景 | 处理 |
+| --- | --- |
+| 401 / 403 | 清空登录态，回到登录页 |
+| 超时 | 提示「网络超时」，保留本地数据 |
+| 业务码非 0 | 直接展示服务端 `msg` |
+| JSON 结构变化 | 不崩溃，字段为空时展示 `--` |
+
+---
+
+## 7. 抓包补充建议
+
+下列参数未能从二进制确认，建议用 mitmproxy 抓一次真实请求补齐：
+
+| 接口 | 待确认 |
+| --- | --- |
+| `getMyMotorList` | 是否需要 `userId` |
+| `getHomeData` | 返回字段全貌（决定首页展示项） |
+| `getFirmWareHistory` | 分页参数是否存在 |
+| `selectByCarCodeHbase` | 轨迹点编码格式（压缩串 / 数组） |

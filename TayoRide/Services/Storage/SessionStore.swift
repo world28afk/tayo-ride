@@ -1,0 +1,106 @@
+import Foundation
+import Combine
+import Security
+import TayoCore
+
+/// 极简 Keychain 封装，只存登录凭证与 token。
+enum Keychain {
+
+    static func set(_ value: String, for key: String) {
+        let data = Data(value.utf8)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: key,
+            kSecAttrService as String: "com.tayo.ride"
+        ]
+        SecItemDelete(query as CFDictionary)
+        var attributes = query
+        attributes[kSecValueData as String] = data
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(attributes as CFDictionary, nil)
+    }
+
+    static func get(_ key: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: key,
+            kSecAttrService as String: "com.tayo.ride",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func remove(_ key: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: key,
+            kSecAttrService as String: "com.tayo.ride"
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
+/// 登录态与车辆选择。
+@MainActor
+public final class SessionStore: ObservableObject {
+
+    @Published public private(set) var session: LoginSession?
+    @Published public private(set) var vehicles: [Vehicle] = []
+    @Published public var currentVehicleID: String? {
+        didSet { UserDefaults.standard.set(currentVehicleID, forKey: Keys.currentVehicle) }
+    }
+
+    private enum Keys {
+        static let token = "session.token"
+        static let refresh = "session.refresh"
+        static let user = "session.user"
+        static let currentVehicle = "session.currentVehicle"
+    }
+
+    public init() {
+        if let token = Keychain.get(Keys.token) {
+            session = LoginSession(
+                accessToken: token,
+                refreshToken: Keychain.get(Keys.refresh),
+                userId: Keychain.get(Keys.user)
+            )
+        }
+        currentVehicleID = UserDefaults.standard.string(forKey: Keys.currentVehicle)
+    }
+
+    public var isLoggedIn: Bool { session != nil }
+
+    public var currentVehicle: Vehicle? {
+        if let id = currentVehicleID, let match = vehicles.first(where: { $0.id == id }) {
+            return match
+        }
+        return vehicles.first(where: \.isCurrent) ?? vehicles.first
+    }
+
+    public func save(_ session: LoginSession) {
+        self.session = session
+        Keychain.set(session.accessToken, for: Keys.token)
+        if let refresh = session.refreshToken { Keychain.set(refresh, for: Keys.refresh) }
+        if let user = session.userId { Keychain.set(user, for: Keys.user) }
+    }
+
+    public func update(vehicles: [Vehicle]) {
+        self.vehicles = vehicles
+        if currentVehicleID == nil {
+            currentVehicleID = vehicles.first(where: \.isCurrent)?.id ?? vehicles.first?.id
+        }
+    }
+
+    public func signOut() {
+        session = nil
+        vehicles = []
+        currentVehicleID = nil
+        Keychain.remove(Keys.token)
+        Keychain.remove(Keys.refresh)
+        Keychain.remove(Keys.user)
+    }
+}

@@ -1,0 +1,25 @@
+# 大文件与解包产物不入库
+*.ipa
+analysis/
+artifacts/
+tools/__pycache__/
+__pycache__/
+
+# Xcode
+build/
+DerivedData/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcuserstate
+
+# SwiftPM
+.build/
+.swiftpm/
+Package.resolved
+
+# macOS
+.DS_Store
+
+# 本地产物
+*.log

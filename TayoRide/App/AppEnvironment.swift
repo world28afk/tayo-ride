@@ -1,0 +1,100 @@
+import Foundation
+import Combine
+import SwiftUI
+import TayoCore
+
+/// 依赖容器：全局单例式注入，便于测试时替换。
+///
+/// 说明：SwiftUI 只观察 `AppEnvironment` 本身，因此这里把各个子 Store 的
+/// `objectWillChange` 转发上来，避免视图里到处写 `@ObservedObject`。
+@MainActor
+public final class AppEnvironment: ObservableObject {
+
+    public let session: SessionStore
+    public let api: APIService
+    public let fuel: FuelStore
+    public let ble: BLEManager
+    public let downloader: FirmwareDownloader
+    public let flasher: DashboardFlasher
+    public let wifiOTA: WiFiOTAClient
+    public let navigation: NavigationSession
+
+    @Published public var isBootstrapping = false
+    @Published public var toast: String?
+
+    private var cancellables = Set<AnyCancellable>()
+
+    public init() {
+        let session = SessionStore()
+        self.session = session
+        self.api = APIService(session: session)
+        self.fuel = FuelStore()
+        self.ble = BLEManager()
+        self.downloader = FirmwareDownloader()
+        self.flasher = DashboardFlasher(ble: ble)
+        self.wifiOTA = WiFiOTAClient()
+        self.navigation = NavigationSession()
+
+        if let token = session.session?.accessToken {
+            api.restoreToken(token)
+        }
+        ble.telemetrySchema = Self.loadTelemetrySchema()
+        forwardChildChanges()
+    }
+
+    /// 冷启动：恢复登录态 → 拉车辆列表。
+    public func bootstrap() async {
+        guard session.isLoggedIn else { return }
+        isBootstrapping = true
+        defer { isBootstrapping = false }
+        do {
+            try await api.loadVehicles()
+            syncBLECredentials()
+        } catch {
+            toast = error.localizedDescription
+        }
+    }
+
+    public func syncBLECredentials() {
+        guard let vehicle = session.currentVehicle else { return }
+        ble.pkeCode = vehicle.pkeCode
+    }
+
+    public func connect(to device: DiscoveredBike) {
+        syncBLECredentials()
+        ble.connect(device)
+    }
+
+    public func signOut() {
+        ble.disconnect()
+        navigation.stop()
+        api.signOut()
+    }
+
+    // MARK: - Private
+
+    private func forwardChildChanges() {
+        let publishers: [ObservableObjectPublisher] = [
+            session.objectWillChange,
+            fuel.objectWillChange,
+            ble.objectWillChange,
+            navigation.objectWillChange,
+            flasher.objectWillChange,
+            wifiOTA.objectWillChange,
+            downloader.objectWillChange
+        ]
+        for publisher in publishers {
+            publisher
+                .sink { [weak self] _ in self?.objectWillChange.send() }
+                .store(in: &cancellables)
+        }
+    }
+
+    private static func loadTelemetrySchema() -> TelemetrySchema {
+        guard let url = Bundle.main.url(forResource: "telemetry_schema", withExtension: "json"),
+              let schema = try? TelemetrySchema.load(from: url) else {
+            return .empty
+        }
+        return schema
+    }
+}
