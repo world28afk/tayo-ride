@@ -115,8 +115,8 @@ public struct VehicleTelemetry: Equatable, Sendable {
         t.averageSpeed = json.double("speedAverage")
         t.averageFuel = json.double("oilAuse")
         t.maintenanceMileage = json.double("maintenanceMileage")
-        t.isLocked = json.bool("lock").map { $0 == 0 ? false : true }
-        t.isPowerOn = json.bool("istate", "iState").map { $0 != 0 }
+        t.isLocked = json.bool("lock")
+        t.isPowerOn = json.bool("istate", "iState")
         t.satelliteCount = json.int("satelliteNum")
         t.gsmSignal = json.int("gSMRSSI", "gsmrssi")
         t.faultCode = json.string("faultCode")
