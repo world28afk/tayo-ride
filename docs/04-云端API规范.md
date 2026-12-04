@@ -63,8 +63,32 @@ Basic 值解码为：`tayo-cloud-drp-gateway:2024@Tayo.`
 Web 通道能登录、能拿 `accessToken` / `refreshToken` / 用户信息，但 `/pkeapp/**` 车辆接口会返回
 `401 当前资源无权限`（scope 不足）。App 通道的令牌才有车辆权限。
 
-App 通道的 401 与 mPaaS RPC（`DTRpcClient` / `x-mpaas-sign`）有关，尚未打通；
-`APIClient.login` 目前先试 App 通道、失败自动回退 Web 通道，并在首页提示权限受限。
+App 通道的 401 与 mPaaS RPC 有关，尚未打通。官方 App 的实际登录走：
+
+```
+POST https://mgw.mpaas.cn-hangzhou.aliyuncs.com/mgw.htm
+operation-type: com.tayo.msbox.login
+x-mgs-encryption: 1
+```
+
+请求体信封（已还原）：
+
+```
+01 | u24be(512) | RSA-4096 PKCS#1 密文(16B AES key) | 0x0b | u24be(ctLen) | AES-128-CBC 密文
+```
+
+- AES：128-CBC，IV=0，PKCS#7，可选 gzip；RSA 公钥在 `Info.plist:mPaaSCrypt/PubKey`。
+- 响应是纯 AES-CBC 密文，用同一把 AES key 解。
+- 业务参数：`usercode`、`password`、`grant_type=password`、`lang=CH`、`sys=209`、`brand`、`deviceSign="01:"+MD5(deviceId+deviceModel+CFBundleShortVersionString)`。
+
+**唯一阻塞点**：`sign` 头由 SecurityGuard 的 native `signRequest`（requestType=4）生成，
+覆盖 `ts`（毫秒时间戳），服务端校验新鲜度（≥56 分钟返回 7003）。
+`sign` 不是 MD5/HMAC，100+ 种拼接均返回 7002。
+拿到一次新鲜合法 `sign` 后，本地可复现整条登录：
+`python tools/mgw_login_try.py forge --sign <32hex> --ts now`。
+详见 `analysis/out/mgw_login_report.md`。
+
+`APIClient.login` 目前枚举 `sys` 通道，优先车辆权限；拿不到时保留已有 seed 会话，不覆盖。
 
 ### 2.2 业务请求
 
