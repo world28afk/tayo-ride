@@ -61,6 +61,7 @@ final class CarSocketService: ObservableObject {
     private var commandWaiter: (action: Int, continuation: CheckedContinuation<String, Error>)?
     private var loginContext: (userCode: String, uuid: String, mcuid: String, appVersion: String)?
     private var isLoggingIn = false
+    private var isReading = false
 
     var isReady: Bool { state == .ready }
 
@@ -248,6 +249,7 @@ final class CarSocketService: ObservableObject {
         connection = nil
         state = .idle
         isLoggingIn = false
+        isReading = false
         buffer.removeAll()
         failWaiters(SocketError.notReady)
     }
@@ -270,10 +272,12 @@ final class CarSocketService: ObservableObject {
     }
 
     private func read() {
-        guard let connection else { return }
+        guard let connection, !isReading else { return }
+        isReading = true
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, isComplete, error in
             Task { @MainActor in
                 guard let self else { return }
+                self.isReading = false
                 if let data, !data.isEmpty {
                     self.consume(data)
                 }
