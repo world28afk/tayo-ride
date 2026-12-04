@@ -109,19 +109,31 @@ public final class APIClient {
         public var brand: String
         public var language: String
         public var timeout: TimeInterval
+        /// App 版本号，随 `X-Request-AppVersion` 发送。
+        public var appVersion: String
+        /// 设备唯一标识，随 `X-Request-DeviceId` 发送（缺失会被网关判定为非法请求）。
+        public var deviceId: String
+        /// 设备型号，随 `X-Request-DeviceModel` 发送。
+        public var deviceModel: String
 
         public init(
             baseURL: URL = APIEndpoint.productionBaseURL,
             basicAuthorization: String = "Basic dGF5by1jbG91ZC1kcnAtZ2F0ZXdheToyMDI0QFRheW8u",
             brand: String = "209",
             language: String = "CH",
-            timeout: TimeInterval = 20
+            timeout: TimeInterval = 20,
+            appVersion: String = "1.67",
+            deviceId: String = "",
+            deviceModel: String = "iPhone"
         ) {
             self.baseURL = baseURL
             self.basicAuthorization = basicAuthorization
             self.brand = brand
             self.language = language
             self.timeout = timeout
+            self.appVersion = appVersion
+            self.deviceId = deviceId
+            self.deviceModel = deviceModel
         }
     }
 
@@ -142,6 +154,7 @@ public final class APIClient {
         request.timeoutInterval = configuration.timeout
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue(configuration.basicAuthorization, forHTTPHeaderField: "Authorization")
+        applyCommonHeaders(to: &request)
 
         let form = [
             "grant_type": "password",
@@ -154,10 +167,10 @@ public final class APIClient {
         request.httpBody = Self.formEncode(form).data(using: .utf8)
 
         let (data, response) = try await session.data(for: request)
-        try Self.validate(response)
+        try Self.validate(data: data, response: response)
         let json = JSONObject(any: try JSONSerialization.jsonObject(with: data))
         guard let token = json?.string("access_token", "accessToken", "token") else {
-            throw APIError.server(json?.string("error_description", "msg", "message") ?? "登录失败")
+            throw APIError.server(json?.string("msg", "message", "error_description") ?? "登录失败")
         }
 
         let sessionResult = LoginSession(
@@ -187,13 +200,14 @@ public final class APIClient {
         request.timeoutInterval = configuration.timeout
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue(token, forHTTPHeaderField: "X-Token")
+        applyCommonHeaders(to: &request)
         for (key, value) in extraHeaders {
             request.setValue(value, forHTTPHeaderField: key)
         }
         request.httpBody = Self.formEncode(form).data(using: .utf8)
 
         let (data, response) = try await session.data(for: request)
-        try Self.validate(response)
+        try Self.validate(data: data, response: response)
         guard let json = JSONObject(any: try JSONSerialization.jsonObject(with: data)) else {
             throw APIError.invalidResponse
         }
@@ -220,9 +234,10 @@ public final class APIClient {
         var request = URLRequest(url: url)
         request.timeoutInterval = configuration.timeout
         request.setValue(token, forHTTPHeaderField: "X-Token")
+        applyCommonHeaders(to: &request)
 
         let (data, response) = try await session.data(for: request)
-        try Self.validate(response)
+        try Self.validate(data: data, response: response)
         guard let json = JSONObject(any: try JSONSerialization.jsonObject(with: data)) else {
             throw APIError.invalidResponse
         }
@@ -230,6 +245,21 @@ public final class APIClient {
     }
 
     // MARK: - Helpers
+
+    /// 网关要求的设备头。缺少 `X-Request-DeviceId` 会被判为「非法请求」并返回 400。
+    private func applyCommonHeaders(to request: inout URLRequest) {
+        request.setValue(configuration.appVersion, forHTTPHeaderField: "X-Request-AppVersion")
+        request.setValue(configuration.deviceModel, forHTTPHeaderField: "X-Request-DeviceModel")
+        if !configuration.deviceId.isEmpty {
+            request.setValue(configuration.deviceId, forHTTPHeaderField: "X-Request-DeviceId")
+        }
+        // 新版登录（magi/UAC）使用的头，一并带上以兼容不同网关版本。
+        request.setValue(configuration.appVersion, forHTTPHeaderField: "app-version")
+        request.setValue("iOS", forHTTPHeaderField: "clientType")
+        if !configuration.deviceId.isEmpty {
+            request.setValue(configuration.deviceId, forHTTPHeaderField: "deviceId")
+        }
+    }
 
     /// 拼接基址与路径，避免 `appendingPathComponent` 对前导斜杠的重复处理。
     public func url(for path: String) -> URL {
@@ -249,8 +279,16 @@ public final class APIClient {
             .joined(separator: "&")
     }
 
-    private static func validate(_ response: URLResponse) throws {
+    private static func validate(data: Data, response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
-        guard (200..<300).contains(http.statusCode) else { throw APIError.http(http.statusCode) }
+        guard (200..<300).contains(http.statusCode) else {
+            if let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                let message = (json["msg"] as? String) ?? (json["message"] as? String) ?? (json["error"] as? String)
+                if let message, !message.isEmpty {
+                    throw APIError.server("\(message)（HTTP \(http.statusCode)）")
+                }
+            }
+            throw APIError.http(http.statusCode)
+        }
     }
 }

@@ -24,9 +24,22 @@
 POST /auth/oauth2/token
 Content-Type: application/x-www-form-urlencoded
 Authorization: Basic dGF5by1jbG91ZC1kcnAtZ2F0ZXdheToyMDI0QFRheW8u
+X-Request-DeviceId: <设备 UUID>
+X-Request-DeviceModel: iPhone
+X-Request-AppVersion: 1.67
 ```
 
 Basic 值解码为：`tayo-cloud-drp-gateway:2024@Tayo.`
+
+**关键**：网关会校验设备头，缺少 `X-Request-DeviceId` 直接返回 `HTTP 400 {"code":4000,"msg":"非法请求"}`；版本号过低会返回「您的 APP 版本过低」。实测：
+
+| 请求 | 结果 |
+| --- | --- |
+| 只有 6 个表单参数 | 400 非法请求 |
+| + `X-Request-AppVersion` | 400 非法请求 |
+| + `X-Request-DeviceId` | **401**（进入账号校验，密码错即 401） |
+
+因此 `deviceId` 是必须的，且 `appVersion` 要上报官方版本号（`1.67`），不能用自己的版本号。
 
 表单字段：
 
@@ -37,7 +50,7 @@ Basic 值解码为：`tayo-cloud-drp-gateway:2024@Tayo.`
 | `credential` | 密码 |
 | `brand` | `209` |
 | `lang` | `CH` |
-| `sys` | `209` |
+| `sys` | `209`（平台枚举，仅此值被接受） |
 
 响应取 `access_token`（兼容 `accessToken` / `token`）。
 
@@ -47,9 +60,13 @@ Basic 值解码为：`tayo-cloud-drp-gateway:2024@Tayo.`
 POST /pkeapp/...
 Content-Type: application/x-www-form-urlencoded
 X-Token: <access_token>
+X-Request-DeviceId: <设备 UUID>
+X-Request-DeviceModel: iPhone
+X-Request-AppVersion: 1.67
 ```
 
 > 令牌头字段就是 `X-Token`，不是标准的 `Authorization: Bearer`。
+> 设备头与登录一致，统一由 `APIClient.applyCommonHeaders` 注入。
 
 ---
 

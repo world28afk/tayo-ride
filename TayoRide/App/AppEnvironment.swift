@@ -27,7 +27,14 @@ public final class AppEnvironment: ObservableObject {
     public init() {
         let session = SessionStore()
         self.session = session
-        self.api = APIService(session: session)
+        let client = APIClient(
+            configuration: APIClient.Configuration(
+                appVersion: DeviceIdentity.appVersion,
+                deviceId: DeviceIdentity.deviceId,
+                deviceModel: DeviceIdentity.deviceModel
+            )
+        )
+        self.api = APIService(client: client, session: session)
         self.fuel = FuelStore()
         self.ble = BLEManager()
         self.downloader = FirmwareDownloader()
