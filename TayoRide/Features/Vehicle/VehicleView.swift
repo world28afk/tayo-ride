@@ -4,6 +4,7 @@ import TayoCore
 struct VehicleView: View {
     @EnvironmentObject private var env: AppEnvironment
     @State private var showConnection = false
+    @State private var showBind = false
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
 
@@ -25,6 +26,11 @@ struct VehicleView: View {
             .navigationBarTitleDisplayMode(.large)
             .sheet(isPresented: $showConnection) {
                 BLEDeviceListView()
+                    .environmentObject(env)
+                    .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $showBind) {
+                ManualBindVehicleView()
                     .environmentObject(env)
                     .presentationDetents([.medium, .large])
             }
@@ -60,6 +66,13 @@ struct VehicleView: View {
                 if !env.ble.state.isConnected {
                     SecondaryButton("连接车辆", systemImage: "antenna.radiowaves.left.and.right") {
                         showConnection = true
+                    }
+                    .padding(.top, Theme.Spacing.xs)
+                }
+
+                if vehicle == nil {
+                    SecondaryButton("手动绑定车辆", systemImage: "plus.circle") {
+                        showBind = true
                     }
                     .padding(.top, Theme.Spacing.xs)
                 }

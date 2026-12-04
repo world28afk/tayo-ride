@@ -50,6 +50,7 @@ public final class SessionStore: ObservableObject {
 
     @Published public private(set) var session: LoginSession?
     @Published public private(set) var vehicles: [Vehicle] = []
+    @Published public private(set) var localVehicles: [Vehicle] = []
     @Published public var currentVehicleID: String? {
         didSet { UserDefaults.standard.set(currentVehicleID, forKey: Keys.currentVehicle) }
     }
@@ -62,6 +63,9 @@ public final class SessionStore: ObservableObject {
         static let currentVehicle = "session.currentVehicle"
     }
 
+    private let localStore = LocalVehicleStore()
+    private var cancellables = Set<AnyCancellable>()
+
     public init() {
         if let token = Keychain.get(Keys.token) {
             session = LoginSession(
@@ -72,15 +76,35 @@ public final class SessionStore: ObservableObject {
             )
         }
         currentVehicleID = UserDefaults.standard.string(forKey: Keys.currentVehicle)
+        localVehicles = localStore.vehicles
+        localStore.objectWillChange
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.localVehicles = self.localStore.vehicles
+                if self.currentVehicleID == nil {
+                    self.currentVehicleID = self.localStore.vehicles.first?.id
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// 手动绑定车辆（云端不可用时仍可使用蓝牙功能）。
+    public func addLocalVehicle(pkeCode: String, modelName: String, nickname: String) {
+        localStore.add(pkeCode: pkeCode, modelName: modelName, nickname: nickname)
+        localVehicles = localStore.vehicles
+        if let added = localStore.vehicles.last, currentVehicleID == nil {
+            currentVehicleID = added.id
+        }
     }
 
     public var isLoggedIn: Bool { session != nil }
 
     public var currentVehicle: Vehicle? {
-        if let id = currentVehicleID, let match = vehicles.first(where: { $0.id == id }) {
+        let pool = vehicles + localVehicles
+        if let id = currentVehicleID, let match = pool.first(where: { $0.id == id }) {
             return match
         }
-        return vehicles.first(where: \.isCurrent) ?? vehicles.first
+        return pool.first(where: \.isCurrent) ?? pool.first
     }
 
     public func save(_ session: LoginSession) {

@@ -1,0 +1,18 @@
+{
+  "_comment": "示例：字段下标需按实车抓包校准后，复制为 telemetry_schema.json 使用",
+  "model": "zt703-f",
+  "fields": {
+    "battery": 3,
+    "range": 4,
+    "speed": 5,
+    "odometer": 6,
+    "locked": 7
+  },
+  "units": {
+    "battery": "%",
+    "range": "km",
+    "speed": "km/h",
+    "odometer": "km",
+    "locked": "0/1"
+  }
+}
