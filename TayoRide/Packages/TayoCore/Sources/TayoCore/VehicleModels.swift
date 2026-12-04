@@ -14,6 +14,9 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
     public var isCurrent: Bool
     public var firmwareVersion: String?
     public var serviceValidUntil: Date?
+    /// 车型图片（原 App 用 `indexImg` / `smallImg` / `nameImg` 拼 URL）
+    public var imageName: String?
+    public var topViewImageName: String?
 
     public init(
         id: String,
@@ -27,7 +30,9 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         imageURL: URL? = nil,
         isCurrent: Bool = false,
         firmwareVersion: String? = nil,
-        serviceValidUntil: Date? = nil
+        serviceValidUntil: Date? = nil,
+        imageName: String? = nil,
+        topViewImageName: String? = nil
     ) {
         self.id = id
         self.pkeCode = pkeCode
@@ -41,6 +46,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         self.isCurrent = isCurrent
         self.firmwareVersion = firmwareVersion
         self.serviceValidUntil = serviceValidUntil
+        self.imageName = imageName
+        self.topViewImageName = topViewImageName
     }
 
     public var displayName: String {
@@ -58,67 +65,155 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
             modelName: json.string("itemName", "modelName", "carName") ?? "升仕摩托",
             nickname: json.string("remarkName", "nickName", "carName") ?? "",
             plateNumber: json.string("liencePlate", "plateNumber", "plate"),
-            vin: json.string("vin", "VIN"),
+            vin: json.string("vin", "VIN", "cheJia"),
             imageURL: json.string("indexImg", "smallImg", "carImage").flatMap(URL.init(string:)),
             isCurrent: json.bool("isCurrentPke", "isCurrent", "current") ?? false,
             firmwareVersion: json.string("versionCode", "firmwareVersion"),
-            serviceValidUntil: json.string("serviceValidTime", "validTime").flatMap(ISO8601.date(from:))
+            serviceValidUntil: json.string("serviceValidTime", "validTime").flatMap(ISO8601.date(from:)),
+            imageName: json.string("indexImg", "smallImg"),
+            topViewImageName: json.string("indexTopViewImg")
         )
+    }
+}
+
+/// 车辆实时状态（来自 `getHomeData` 的 `myCarData`）。
+public struct VehicleTelemetry: Equatable, Sendable {
+    public var fuelPercent: Double?
+    public var rangeKm: Double?
+    /// 电压（V），服务端单位是 0.1V
+    public var voltage: Double?
+    public var waterTemp: Double?
+    public var pressureFront: Double?
+    public var pressureRear: Double?
+    public var tripMileage: Double?
+    public var odometer: Double?
+    public var averageSpeed: Double?
+    /// 平均油耗 L/100km
+    public var averageFuel: Double?
+    public var maintenanceMileage: Double?
+    public var isLocked: Bool?
+    public var isPowerOn: Bool?
+    public var satelliteCount: Int?
+    public var gsmSignal: Int?
+    public var faultCode: String?
+    public var maxSpeed: Double?
+    public var rideTimes: Int?
+    public var updateTime: Date?
+
+    public init() {}
+
+    public static func from(_ json: JSONObject) -> VehicleTelemetry {
+        var t = VehicleTelemetry()
+        t.fuelPercent = json.double("oil", "fuel", "oilPercent")
+        t.rangeKm = json.double("range", "endurance")
+        t.voltage = json.double("voltage").map { $0 / 10 }
+        t.waterTemp = json.double("waterTemp")
+        t.pressureFront = json.double("pressureFront")
+        t.pressureRear = json.double("pressureRear")
+        t.tripMileage = json.double("tripMileage")
+        t.odometer = json.double("oDOMileages", "odomileages", "mileage")
+        t.averageSpeed = json.double("speedAverage")
+        t.averageFuel = json.double("oilAuse")
+        t.maintenanceMileage = json.double("maintenanceMileage")
+        t.isLocked = json.bool("lock").map { $0 == 0 ? false : true }
+        t.isPowerOn = json.bool("istate", "iState").map { $0 != 0 }
+        t.satelliteCount = json.int("satelliteNum")
+        t.gsmSignal = json.int("gSMRSSI", "gsmrssi")
+        t.faultCode = json.string("faultCode")
+        t.maxSpeed = json.double("tripMaxSpeed")
+        t.rideTimes = json.int("rideTimes")
+        t.updateTime = json.string("changeTime", "updateTime").flatMap(ISO8601.date(from:))
+        return t
     }
 }
 
 /// 首页聚合数据。
 public struct HomeSnapshot: Equatable, Sendable {
     public var vehicle: Vehicle?
-    public var batteryPercent: Double?
-    public var rangeKm: Double?
-    public var odometerKm: Double?
-    public var isLocked: Bool?
-    public var lastLocation: Coordinate?
-    public var lastUpdate: Date?
+    public var telemetry: VehicleTelemetry
+    public var location: Coordinate?
+    public var isAuthUser: Bool
+    public var needsReauth: Bool
     public var unreadMessages: Int
 
     public init(
         vehicle: Vehicle? = nil,
-        batteryPercent: Double? = nil,
-        rangeKm: Double? = nil,
-        odometerKm: Double? = nil,
-        isLocked: Bool? = nil,
-        lastLocation: Coordinate? = nil,
-        lastUpdate: Date? = nil,
+        telemetry: VehicleTelemetry = VehicleTelemetry(),
+        location: Coordinate? = nil,
+        isAuthUser: Bool = false,
+        needsReauth: Bool = false,
         unreadMessages: Int = 0
     ) {
         self.vehicle = vehicle
-        self.batteryPercent = batteryPercent
-        self.rangeKm = rangeKm
-        self.odometerKm = odometerKm
-        self.isLocked = isLocked
-        self.lastLocation = lastLocation
-        self.lastUpdate = lastUpdate
+        self.telemetry = telemetry
+        self.location = location
+        self.isAuthUser = isAuthUser
+        self.needsReauth = needsReauth
         self.unreadMessages = unreadMessages
     }
 
     public static let empty = HomeSnapshot()
 
     public static func from(_ json: JSONObject) -> HomeSnapshot {
-        let carJSON = json.object("carMessage", "carInfo", "motor") ?? json
-        let vehicle = Vehicle.from(carJSON)
+        let carJSON = json.object("myCarData", "carMessage", "carInfo") ?? json
+        let telemetry = VehicleTelemetry.from(carJSON)
+
         let location: Coordinate? = {
-            guard let lat = json.double("latitude", "lat"), let lon = json.double("longitude", "lng") else {
-                return nil
+            if let loc = json.object("carLocation"),
+               let lat = loc.double("latitude"), let lon = loc.double("longitude") {
+                return Coordinate(latitude: lat, longitude: lon)
             }
-            return Coordinate(latitude: lat, longitude: lon)
+            if let lat = carJSON.double("latitude"), let lon = carJSON.double("longitude") {
+                return Coordinate(latitude: lat, longitude: lon)
+            }
+            return nil
         }()
+
         return HomeSnapshot(
-            vehicle: vehicle,
-            batteryPercent: json.double("battery", "electric", "batteryPercent", "soc"),
-            rangeKm: json.double("endurance", "range", "remainRange"),
-            odometerKm: json.double("mileage", "odometer", "totalMileage"),
-            isLocked: json.bool("lockState", "isLock", "locked"),
-            lastLocation: location,
-            lastUpdate: json.string("updateTime", "gpsTime", "lastTime").flatMap(ISO8601.date(from:)) ?? Date(),
+            vehicle: Vehicle.from(carJSON),
+            telemetry: telemetry,
+            location: location,
+            isAuthUser: json.bool("isAuthUser") ?? true,
+            needsReauth: json.bool("isChangeAuth") ?? false,
             unreadMessages: json.int("unReadAlarmRecord", "unReadNotification") ?? 0
         )
+    }
+}
+
+/// 功能开关（来自 `getMenu`）。
+public struct VehicleMenuFlags: Equatable, Sendable {
+    public var historyPath = false
+    public var motoDiagnosis = false
+    public var disableMotor = false
+    public var qualityFeedback = false
+    public var locationTrack = false
+    public var video = false
+    public var screenCasting = false
+    public var ota = false
+    public var tachograph = false
+    public var postInstalledRecorder = false
+    public var preInstalledRecorder = false
+    public var otaGuideBook: URL?
+    public var otaVideo: URL?
+
+    public init() {}
+
+    public static func from(_ json: JSONObject) -> VehicleMenuFlags {
+        var f = VehicleMenuFlags()
+        f.historyPath = json.bool("historyPath") ?? false
+        f.motoDiagnosis = json.bool("motoDiagnosis") ?? false
+        f.disableMotor = json.bool("disableMotor") ?? false
+        f.qualityFeedback = json.bool("qualityFeedback") ?? false
+        f.locationTrack = json.bool("locationTrack") ?? false
+        f.video = json.bool("video") ?? false
+        f.screenCasting = json.bool("screenCasting") ?? false
+        f.ota = json.bool("ota") ?? false
+        f.tachograph = json.bool("tachograph") ?? false
+        f.postInstalledRecorder = json.bool("postInstalledRecorder") ?? false
+        f.preInstalledRecorder = json.bool("preInstalledRecorder") ?? false
+        f.otaGuideBook = json.string("otaGuideBook").flatMap(URL.init(string:))
+        f.otaVideo = json.string("otaVideo").flatMap(URL.init(string:))
+        return f
     }
 }
 

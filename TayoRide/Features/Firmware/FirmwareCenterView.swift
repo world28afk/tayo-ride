@@ -186,7 +186,7 @@ struct FirmwareCenterView: View {
 
     private func load() async {
         guard let vehicle else { return }
-        await model.load(api: env.api, pkeCode: vehicle.pkeCode, modelCode: vehicle.modelCode)
+        await model.load(api: env.api, pkeCode: vehicle.pkeCode, itemCode: vehicle.modelCode, modelCode: vehicle.modelCode)
     }
 }
 

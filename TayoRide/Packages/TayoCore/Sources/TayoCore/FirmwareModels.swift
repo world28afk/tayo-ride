@@ -34,6 +34,16 @@ public enum FirmwareType: String, Codable, CaseIterable, Sendable {
         }
         return .other
     }
+
+    /// `getInstrumentList` 的 `firmware` 参数。
+    public static func from(firmware: Int) -> FirmwareType {
+        switch firmware {
+        case 1: return .dashboard
+        case 2: return .ecu
+        case 3: return .pke
+        default: return .other
+        }
+    }
 }
 
 /// 一条固件记录（在线目录 / 历史版本通用）。

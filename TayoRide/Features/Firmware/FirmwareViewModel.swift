@@ -10,27 +10,39 @@ final class FirmwareViewModel: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var errorText: String?
 
-    func load(api: APIService, pkeCode: String, modelCode: String?) async {
+    /// 拉取可升级固件 + 三类仪表固件版本。
+    ///
+    /// 注意：官方 1.67 没有 `getFirmWareHistory`（会 404），历史版本来自
+    /// `getInstrumentList?firmware=<1|2|3>&itemCode=...` 的 `firmwareVersionList`。
+    func load(api: APIService, pkeCode: String, itemCode: String?, modelCode: String?) async {
         isLoading = true
         errorText = nil
         defer { isLoading = false }
-        do {
-            async let list = api.loadFirmwareList(pkeCode: pkeCode)
-            async let history = api.loadFirmwareHistory(pkeCode: pkeCode)
-            let (listItems, historyItems) = try await (list, history)
-            let merged = Self.merge(listItems, historyItems)
-            self.history = merged
-            self.latest = FirmwareCatalog.latest(merged, modelCode: modelCode)
-        } catch {
-            errorText = error.localizedDescription
-        }
-    }
 
-    /// 列表接口与历史接口字段不完全一致，按 id 去重合并。
-    private static func merge(_ lhs: [FirmwareItem], _ rhs: [FirmwareItem]) -> [FirmwareItem] {
-        var result: [String: FirmwareItem] = [:]
-        for item in rhs { result[item.id] = item }
-        for item in lhs { result[item.id] = item }
-        return Array(result.values)
+        var merged: [FirmwareItem] = []
+        var errors: [String] = []
+
+        do {
+            merged += try await api.loadFirmwareList(pkeCode: pkeCode)
+        } catch {
+            errors.append(error.localizedDescription)
+        }
+
+        if let itemCode, !itemCode.isEmpty {
+            for firmware in 1...3 {
+                do {
+                    merged += try await api.loadInstrumentFirmware(itemCode: itemCode, firmware: firmware)
+                } catch {
+                    errors.append(error.localizedDescription)
+                }
+            }
+        }
+
+        let deduped = Dictionary(grouping: merged, by: \.id).compactMap { $0.value.first }
+        history = deduped
+        latest = FirmwareCatalog.latest(deduped, modelCode: modelCode)
+        if deduped.isEmpty {
+            errorText = errors.first
+        }
     }
 }
