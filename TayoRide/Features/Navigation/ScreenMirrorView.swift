@@ -46,6 +46,9 @@ struct ScreenMirrorPanel: View {
         }
         .onAppear { startPolling() }
         .onDisappear { stopPolling() }
+        .onChange(of: env.tft.isRunning) { _, running in
+            joinedInstrument = running
+        }
         .sheet(isPresented: $showScanner) {
             QRScannerView { code in
                 showScanner = false
@@ -82,8 +85,14 @@ struct ScreenMirrorPanel: View {
                     InfoRow("仪表 WiFi", value: ssid)
                 }
                 HStack(spacing: Theme.Spacing.xs) {
-                    StatusPill(joinedInstrument ? "已连接仪表" : "未连接仪表",
+                    StatusPill(joinedInstrument ? "TFT 已连接" : "未连接仪表",
                                color: joinedInstrument ? Theme.Palette.success : Theme.Palette.textSecondary)
+                    StatusPill(env.tft.status, color: Theme.Palette.textSecondary)
+                }
+                if let tftError = env.tft.errorText {
+                    Text(tftError)
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.danger)
                 }
                 if let joinError {
                     Text(joinError)
@@ -108,23 +117,13 @@ struct ScreenMirrorPanel: View {
     }
 
     private func joinWiFi() {
-        guard !ssid.isEmpty else { return }
-        InstrumentWiFi.join(ssid: ssid, password: wifiPassword) { error in
-            Task { @MainActor in
-                if let error {
-                    joinError = error.localizedDescription
-                    joinedInstrument = false
-                    env.projection.fail(error.localizedDescription)
-                } else {
-                    joinError = nil
-                    joinedInstrument = true
-                    env.projection.adopt(ssid: ssid, machineType: machineType)
-                    host = env.projection.host
-                    port = env.projection.port
-                    env.toast = "已连接仪表 WiFi"
-                }
-            }
-        }
+        guard !qrText.isEmpty else { return }
+        env.tft.start(qr: qrText)
+        joinedInstrument = true
+        env.projection.adopt(ssid: ssid, machineType: machineType)
+        host = env.projection.host
+        port = env.projection.port
+        env.toast = "正在连接仪表投屏"
     }
 
     // MARK: - 采集

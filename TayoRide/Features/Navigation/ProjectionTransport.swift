@@ -35,6 +35,37 @@ public final class LoopbackTransport: ProjectionTransport {
     public func stop() {}
 }
 
+// MARK: - TFT 投屏
+
+/// 把导航渲染帧交给 TFT 协议栈（10922/10921/10920）。
+@MainActor
+final class TFTFrameTransport: ProjectionTransport {
+    let displayName = "TFT 投屏"
+    let isExperimental = true
+
+    private weak var controller: TFTProjectionController?
+
+    init(controller: TFTProjectionController) {
+        self.controller = controller
+    }
+
+    func start() async throws {
+        guard controller?.isRunning == true else {
+            throw NSError(domain: "TayoRide.TFT", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "请先扫描仪表二维码连接投屏"
+            ])
+        }
+    }
+
+    func send(update: NavigationUpdate) async throws {}
+
+    func send(frame: ProjectionFrame) async throws {
+        controller?.push(image: frame.image, timestamp: frame.timestamp)
+    }
+
+    func stop() {}
+}
+
 // MARK: - BLE HUD
 
 /// 通过 BLE 文本帧把转向信息推给仪表。

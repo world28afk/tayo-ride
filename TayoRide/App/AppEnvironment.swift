@@ -20,6 +20,7 @@ public final class AppEnvironment: ObservableObject {
     public let navigation: NavigationSession
     let carSocket: CarSocketService
     let projection = ProjectionLink()
+    let tft = TFTProjectionController()
 
     @Published public var isBootstrapping = false
     @Published public var toast: String?
@@ -141,6 +142,7 @@ public final class AppEnvironment: ObservableObject {
             navigation.objectWillChange,
             carSocket.objectWillChange,
             projection.objectWillChange,
+            tft.objectWillChange,
             flasher.objectWillChange,
             wifiOTA.objectWillChange,
             downloader.objectWillChange

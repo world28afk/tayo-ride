@@ -112,7 +112,8 @@ struct NavigationScreen: View {
                 } else {
                     connectError = nil
                     env.projection.adopt(ssid: ssid, machineType: machineType)
-                    env.toast = "已连接仪表 WiFi"
+                    env.tft.start(qr: raw)
+                    env.toast = "已连接仪表，正在建立投屏通道"
                 }
             }
         }
@@ -266,7 +267,9 @@ struct NavigationScreen: View {
                 errorText = "没有找到该地点"
                 return
             }
-            if env.projection.isConnected,
+            if env.tft.isRunning {
+                navigation.transport = TFTFrameTransport(controller: env.tft)
+            } else if env.projection.isConnected,
                let port = UInt16(env.projection.port) {
                 navigation.transport = TCPFrameTransport(host: env.projection.host, port: port)
             } else if env.ble.state.isReady, let pke = env.session.currentVehicle?.pkeCode {
