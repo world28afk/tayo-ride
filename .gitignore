@@ -1,19 +1,29 @@
-# 大文件与解包产物不入库
+# 参考样本（不提交）
+refer/
 *.ipa
-analysis/
-artifacts/
-ci-artifacts/
-tmpipa/
-tools/__pycache__/
-__pycache__/
+*.har
+*.apk
 
-# Xcode
+# 构建产物
+dist/
+ci-artifacts/
+tmpv/
+tmpv2/
+tmpv3/
+tmpv4/
+tmpc/
 build/
 DerivedData/
 *.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/
 *.xcodeproj/project.xcworkspace/xcuserdata/
 *.xcuserstate
+
+# 分析中间产物
+analysis/
+artifacts/
+tools/__pycache__/
+__pycache__/
 
 # SwiftPM
 .build/
@@ -24,4 +34,3 @@ DerivedData/
 
 # 本地产物
 *.log
-tmpv/
