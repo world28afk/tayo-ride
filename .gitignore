@@ -2,6 +2,8 @@
 *.ipa
 analysis/
 artifacts/
+ci-artifacts/
+tmpipa/
 tools/__pycache__/
 __pycache__/
 
@@ -16,7 +18,6 @@ DerivedData/
 # SwiftPM
 .build/
 .swiftpm/
-Package.resolved
 
 # macOS
 .DS_Store

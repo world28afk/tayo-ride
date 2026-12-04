@@ -54,6 +54,22 @@
 
 ## 快速开始
 
+### 方式一：没有 Mac，直接用 GitHub 编译（推荐）
+
+仓库已配置 GitHub Actions，在 macOS 机器上自动构建并产出**未签名 IPA**：
+
+1. 打开 <https://github.com/world28afk/tayo-ride/actions>
+2. 选最新一次 `iOS Build` → 底部 **Artifacts** → 下载 `TayoRide-build`
+3. 用 [Sideloadly](https://sideloadly.io/)（Windows 可用）配合自己的 Apple ID 签名安装
+
+命令行：
+
+```bash
+gh run download --repo world28afk/tayo-ride -n TayoRide-build -D dist
+```
+
+### 方式二：有 Mac，本地构建
+
 ```bash
 cd TayoRide
 brew install xcodegen          # 只需一次
