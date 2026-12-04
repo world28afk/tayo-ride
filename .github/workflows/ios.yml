@@ -37,10 +37,6 @@ jobs:
       - name: 安装 XcodeGen
         run: brew install xcodegen
 
-      - name: 生成 Xcode 工程
-        working-directory: TayoRide
-        run: xcodegen generate
-
       - name: 注入令牌种子
         working-directory: TayoRide
         env:
@@ -52,6 +48,10 @@ jobs:
           else
             echo "no seed token"
           fi
+
+      - name: 生成 Xcode 工程
+        working-directory: TayoRide
+        run: xcodegen generate
 
       - name: 编译（模拟器）
         working-directory: TayoRide
