@@ -123,14 +123,13 @@ X-Token: <accessToken>
 
 | 方法 | 路径 | 主要参数 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/pkeapp/gx/pke/version/getFirmWareList/redis` | `pkeCode` | 可升级固件 |
-| POST | `/pkeapp/gx/pke/version/getFirmWareHistory` | `pkeCode` | **历史固件**（需求 4/5） |
-| POST | `/pkeapp/gx/pke/version/getInstrumentList` | `itemCode` | 仪表固件目录 |
-| POST | `/pkeapp/gx/pke/version/getFirmwareByID` | `firmwareID` | 固件详情 |
-| POST | `/pkeapp/file/baseUrl` | — | 文件下载基址 |
-| POST | `/pkeapp/gx/pke/version/pushtime/bookUpgradeTime` | `version`, `pkeCode`, `fadongji`, `userId`, `userName`, `bookUpgradeTime` | 预约升级 |
-| POST | `/pkeapp/gx/pke/version/pushtime/cancelBookUpgradeTime` | `version`, `pkeCode`, `fadongji`, `userId` | 取消预约 |
-| POST | `/pkeapp/gx/pke/version/pushtime/getBookUpgradeTime` | `version`, `pkeCode`, `fadongji`, `userId` | 查询预约 |
+| GET | `/pkeapp/gx/pke/version/getFirmWareList/redis` | `pkeCode` | 可升级固件（无记录时返回业务错误） |
+| GET | `/pkeapp/gx/pke/version/getInstrumentList` | `firmware=1\|2\|3`, `itemCode` | **仪表/ECU/PKE 版本列表**，返回 `firmwareVersionList` |
+| GET | `/pkeapp/file/baseUrl` | — | 文件基址（图片 / 固件 / PDF） |
+| GET | `/pkeapp/gx/pke/version/pushtime/...` | — | 升级预约 |
+
+> **`getFirmWareHistory` / `getFirmwareByID` 在当前服务端不存在**（返回 `No static resource ...`）。
+> 历史版本请用 `getInstrumentList` 的 `firmwareVersionList`。
 
 ### 3.3 授权 / 钥匙
 
@@ -156,8 +155,10 @@ X-Token: <accessToken>
 
 | 方法 | 路径 | 主要参数 |
 | --- | --- | --- |
-| POST | `/pkeapp/hbaseLocation/selectByCarCodeHbase` | `carCode`, `startTime`, `endTime` |
-| POST | `/pkeapp/hbaseLocation/deleteByCarCodeHbase` | `carCode`, `startDateTime`, `endDateTime` |
+| GET | `/pkeapp/hbaseLocation/selectByCarCodeHbase/{pkeCode}` | `carCode`, `startTime`, `endTime` |
+| GET | `/pkeapp/hbaseLocation/deleteByCarCodeHbase` | `carCode`, `startDateTime`, `endDateTime` |
+
+> 查询路径**带 pkeCode**，`carCode` 还要再放一次 query；返回点位数组（`latitude` / `longitude` / `speed` / `time`）。
 
 > 历史版本还有 `getHistoryPathNew`（`m.zontes.com/BoxApp/ashx/Common/common.ashx`），返回结构与 HBase 接口不同，新版只保留 HBase 接口。
 
