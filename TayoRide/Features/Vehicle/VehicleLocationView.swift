@@ -142,15 +142,20 @@ struct VehicleLocationView: View {
             env.toast = "请先连接车辆蓝牙"
             return
         }
-        let vehicle = env.session.currentVehicle
-        let pke = vehicle?.pkeCode ?? ""
-        let user = vehicle?.userCode ?? ""
-        let ts = Int(Date().timeIntervalSince1970)
-        do {
-            try env.ble.sendAT("*UChase,\(user),\(pke),\(ts)")
-            env.toast = "寻车指令已发送"
-        } catch {
-            env.toast = error.localizedDescription
+        Task {
+            var user = env.session.currentVehicle?.userCode ?? ""
+            if user.isEmpty,
+               let json = try? await env.api.loadUserCenter() {
+                user = json.object("data")?.object("myCarData")?.string("userCode", "userID") ?? ""
+            }
+            let pke = env.session.currentVehicle?.pkeCode ?? ""
+            let ts = Int(Date().timeIntervalSince1970)
+            do {
+                try env.ble.sendAT("*UChase,\(user),\(pke),\(ts)")
+                env.toast = "寻车指令已发送"
+            } catch {
+                env.toast = error.localizedDescription
+            }
         }
     }
 }
