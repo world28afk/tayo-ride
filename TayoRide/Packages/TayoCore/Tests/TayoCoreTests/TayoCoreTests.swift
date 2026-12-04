@@ -255,9 +255,9 @@ final class CarSocketFrameTests: XCTestCase {
             date: Date(timeIntervalSince1970: 0)
         )
         XCTAssertTrue(frame.hasPrefix("*ULoc,Z1,PKE1,A1B2C3D4,"))
-        // enc3 是 32 字节的十六进制
+        // enc3 = AES(hex("yyyyMMddHHmmssSS"))，16 字节 → 32 个十六进制字符
         let parts = frame.split(separator: ",")
-        XCTAssertEqual(parts.last?.count, 64)
+        XCTAssertEqual(parts.last?.count, 32)
     }
 
     func testLockStateMapping() {
