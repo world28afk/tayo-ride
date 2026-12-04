@@ -215,7 +215,7 @@ public final class APIService: ObservableObject {
         let data = json.object("data") ?? json
         let base = try await ensureFilePaths().firmwarePath
         return data.array("firmwareVersionList", "list").enumerated().compactMap { index, item in
-            mapFirmwareItem(item, fallbackID: "inst-\(index)", type: .dashboard, typeName: "仪表固件", base: base)
+            Self.mapFirmwareItem(item, fallbackID: "inst-\(index)", type: .dashboard, typeName: "仪表固件", base: base)
         }
     }
 
@@ -225,7 +225,7 @@ public final class APIService: ObservableObject {
         return groups.compactMap { group in
             let typeName = group.string("firmWareType", "typeName", "type") ?? "固件"
             let versions = group.array("firmwareVersionList").enumerated().compactMap { index, item in
-                mapFirmwareItem(
+                Self.mapFirmwareItem(
                     item,
                     fallbackID: "\(typeName)-\(index)",
                     type: FirmwareType.from(rawType: typeName),
