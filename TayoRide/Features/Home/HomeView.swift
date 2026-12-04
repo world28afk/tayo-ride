@@ -13,6 +13,8 @@ struct HomeView: View {
     @State private var showLocation = false
     @State private var showFirmware = false
     @State private var showSettings = false
+    @State private var showFaults = false
+    @State private var showTracks = false
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
     private var telemetry: VehicleTelemetry { model.snapshot.telemetry }
@@ -48,6 +50,12 @@ struct HomeView: View {
             .navigationDestination(isPresented: $showFirmware) {
                 FirmwareCenterView().environmentObject(env)
             }
+            .navigationDestination(isPresented: $showFaults) {
+                FaultCodeView().environmentObject(env)
+            }
+            .navigationDestination(isPresented: $showTracks) {
+                TrackHistoryView().environmentObject(env)
+            }
         }
     }
 
@@ -75,6 +83,17 @@ struct HomeView: View {
             .buttonStyle(.plain)
 
             Spacer()
+
+            NavigationLink {
+                MessageCenterView().environmentObject(env)
+            } label: {
+                Image(systemName: "bell")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                    .frame(width: 34, height: 34)
+                    .background(Theme.Palette.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
 
             Button {
                 showConnection = true
@@ -298,8 +317,8 @@ struct HomeView: View {
                 gridItem("车辆设置", "slider.horizontal.3") { showSettings = true }
                 gridItem("固件中心", "shippingbox") { showFirmware = true }
                 gridItem("授权管理", "person.badge.key") { showAuth = true }
-                gridItem("骑行数据", "chart.bar.xaxis") { showLocation = false }
-                gridItem("故障诊断", "stethoscope") { }
+                gridItem("骑行轨迹", "chart.bar.xaxis") { showTracks = true }
+                gridItem("故障诊断", "stethoscope") { showFaults = true }
             }
         }
     }

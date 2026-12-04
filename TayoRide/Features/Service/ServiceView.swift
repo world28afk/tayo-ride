@@ -104,7 +104,16 @@ struct ServiceView: View {
             }
             .buttonStyle(.plain)
 
-            row("故障诊断", model.menu.motoDiagnosis ? "读取车辆故障码" : "当前车型未开放", "stethoscope")
+            NavigationLink { FaultCodeView().environmentObject(env) } label: {
+                row("故障诊断", model.menu.motoDiagnosis ? "读取车辆故障码" : "当前车型未开放", "stethoscope")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink { MessageCenterView().environmentObject(env) } label: {
+                row("消息中心", "公告与告警", "bell")
+            }
+            .buttonStyle(.plain)
+
             row("保养提醒", maintenanceText, "calendar.badge.clock")
         }
     }

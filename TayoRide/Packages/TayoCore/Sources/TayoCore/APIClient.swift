@@ -21,8 +21,7 @@ public enum APIEndpoint {
     public static let authMenuList = "/pkeapp/gx/pke/carData/getAuthMenuList"
     public static let dataService = "/pkeapp/gx/pke/carData/getDataService"
     public static let motorRemarkName = "/pkeapp/gx/pke/carData/motorRemarkName"
-    public static let pkeFaultJson = "/pkeapp/gx/pke/carData/pkeFaultJson"
-    public static let appVersion = "/pkeapp/gx/pke/carData/getAppVersion"
+    public static let pkeFaultJson = "/pkeapp/gx/pke/carData/pkeFaultJson"    public static let appVersion = "/pkeapp/gx/pke/carData/getAppVersion"
 
     // 固件
     public static let firmwareHistory = "/pkeapp/gx/pke/version/getFirmWareHistory"
@@ -290,6 +289,25 @@ public final class APIClient {
     }
 
     // MARK: - Helpers
+
+    /// JSON 请求体（部分接口如 `pkeFaultJson` 只接受 JSON）。
+    public func postJSON(path: String, body: [String: Any]) async throws -> JSONObject {
+        guard let token else { throw APIError.notLoggedIn }
+        var request = URLRequest(url: url(for: path))
+        request.httpMethod = "POST"
+        request.timeoutInterval = configuration.timeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(token, forHTTPHeaderField: "X-Token")
+        applyCommonHeaders(to: &request)
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(data: data, response: response)
+        guard let json = JSONObject(any: try JSONSerialization.jsonObject(with: data)) else {
+            throw APIError.invalidResponse
+        }
+        return json
+    }
 
     /// 网关要求的设备头。缺少 `X-Request-DeviceId` 会被判为「非法请求」并返回 400。
     private func applyCommonHeaders(to request: inout URLRequest) {

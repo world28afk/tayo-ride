@@ -235,6 +235,64 @@ public final class APIService: ObservableObject {
         return 2 * r * asin(min(1, sqrt(h)))
     }
 
+    // MARK: - 消息 / 故障
+
+    public struct Notice: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let title: String
+        public let content: String
+        public let time: Date?
+    }
+
+    public func loadNotices() async throws -> [Notice] {
+        let json = try await client.get(path: APIEndpoint.notice)
+        return json.array("data", "list").enumerated().compactMap { index, item in
+            let title = item.string("title", "name") ?? "公告"
+            let content = item.string("content", "msg", "descr") ?? ""
+            return Notice(
+                id: item.string("id", "noticeId") ?? "notice-\(index)",
+                title: title,
+                content: content,
+                time: item.string("createTime", "time").flatMap(ISO8601.date(from:))
+            )
+        }
+    }
+
+    public func loadUnreadCount() async throws -> Int {
+        let json = try await client.get(path: APIEndpoint.alertMessage)
+        let data = json.object("data") ?? json
+        return (data.int("unReadAlarmRecord") ?? 0) + (data.int("unReadNotification") ?? 0)
+    }
+
+    public struct FaultRecord: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let code: String
+        public let desc: String
+        public let time: Date?
+    }
+
+    /// 故障码：POST JSON，空数据时返回「未找到故障记录」。
+    public func loadFaults(pkeCode: String) async throws -> [FaultRecord] {
+        do {
+            let json = try await client.postJSON(
+                path: APIEndpoint.pkeFaultJson,
+                body: ["pkeCode": pkeCode]
+            )
+            return json.array("data", "list").enumerated().compactMap { index, item in
+                let code = item.string("faultCode", "code") ?? ""
+                guard !code.isEmpty else { return nil }
+                return FaultRecord(
+                    id: item.string("id") ?? "fault-\(index)",
+                    code: code,
+                    desc: item.string("faultDescr", "descr", "msg") ?? "",
+                    time: item.string("createTime", "time").flatMap(ISO8601.date(from:))
+                )
+            }
+        } catch APIError.server(let message) where message.contains("未找到") {
+            return []
+        }
+    }
+
     // MARK: - 映射
 
     static func mapFirmware(_ json: JSONObject) -> [FirmwareItem] {
