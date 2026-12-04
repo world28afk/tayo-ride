@@ -170,7 +170,7 @@ public enum ProjectionRenderer {
             ]
         )
         subtitleAttributed.draw(
-            in: CGRect(x: 214, y: 54 + bounding.height + 4, width: size.width - 240, height: 60),
+            with: CGRect(x: 214, y: 54 + bounding.height + 4, width: size.width - 240, height: 60),
             options: [.usesLineFragmentOrigin],
             context: nil
         )

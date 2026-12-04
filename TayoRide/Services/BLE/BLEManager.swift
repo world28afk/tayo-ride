@@ -38,6 +38,10 @@ public final class BLEManager: NSObject, ObservableObject {
             self == .connected || self == .ready
         }
 
+        public var isReady: Bool {
+            self == .ready
+        }
+
         public var displayText: String {
             switch self {
             case .idle: return "未连接"
