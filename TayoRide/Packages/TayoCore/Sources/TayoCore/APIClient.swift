@@ -312,10 +312,13 @@ public final class APIClient {
     }
 
     public static func formEncode(_ form: [String: String]) -> String {
-        form
+        // 只保留 RFC 3986 的 unreserved 字符，避免 `&`、`=`、`+`、空格等破坏表单。
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return form
             .map { key, value in
-                let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-                let encodedValue = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
+                let encodedKey = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+                let encodedValue = value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
                 return "\(encodedKey)=\(encodedValue)"
             }
             .joined(separator: "&")

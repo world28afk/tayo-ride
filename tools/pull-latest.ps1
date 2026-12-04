@@ -27,6 +27,7 @@ if ($run.conclusion -ne "success") {
     exit 1
 }
 
+if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 gh run download $run.databaseId --repo $Repo -n TayoRide-build -D $Out
 
