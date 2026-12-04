@@ -352,10 +352,11 @@ public final class APIService: ObservableObject {
         public let id: String
         public let title: String
         public let html: String
+        /// 预先转好的纯文本，避免列表滚动时反复解析 HTML。
+        public let content: String
         public let time: Date?
         public let isRead: Bool
 
-        public var content: String { HTMLText.plain(html) }
         public var images: [Data] { HTMLText.inlineImages(html) }
 
         public init(
@@ -368,6 +369,7 @@ public final class APIService: ObservableObject {
             self.id = id
             self.title = title
             self.html = html
+            self.content = HTMLText.plain(html)
             self.time = time
             self.isRead = isRead
         }
