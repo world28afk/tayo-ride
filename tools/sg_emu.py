@@ -41,20 +41,28 @@ APPDIR = glob.glob(os.path.join(ROOT, 'analysis', 'tayo', 'Payload', '*.app'))[0
 BIN = os.path.join(APPDIR, os.path.splitext(os.path.basename(APPDIR))[0])
 
 SEGS = [
-    ('__TEXT', 0x100000000, 0x0c96c000, 0x0),
-    ('__DATA_CONST', 0x10c96c000, 0x05a0000, 0x0c96c000),
-    ('__DATA', 0x10cf0c000, 0x0dec000, 0x0cf0c000),
-    ('__LINKEDIT', 0x10edf4000, 0x89be420, 0x0dcfc000),
+    ('__TEXT', 0x100000000, 0x0c96c000, 0x0, 0x0c96c000),
+    ('__DATA_CONST', 0x10c96c000, 0x05a0000, 0x0c96c000, 0x05a0000),
+    ('__DATA', 0x10cf0c000, 0x1e94000, 0x0cf0c000, 0x0dec000),
+    ('__LLVM_COV', 0x10eda0000, 0x54000, 0x0dcf8000, 0x4000),
+    ('__LINKEDIT', 0x10edf4000, 0x89c0000, 0x0dcfc000, 0x89be420),
 ]
 _f = open(BIN, 'rb')
 
 
 def read_at(addr, n=256):
-    for name, vm, size, off in SEGS:
-        if vm <= addr < vm + size:
-            n = min(n, vm + size - addr)
-            _f.seek(off + (addr - vm))
-            return _f.read(n)
+    for name, vm, vsize, off, fsize in SEGS:
+        if vm <= addr < vm + vsize:
+            n = min(n, vm + vsize - addr)
+            d = addr - vm
+            if d >= fsize:
+                return bytes(n)
+            got = min(n, fsize - d)
+            _f.seek(off + d)
+            b = _f.read(got)
+            if got < n:
+                b += bytes(n - got)
+            return b
     return b''
 
 
@@ -171,6 +179,7 @@ class Emu(object):
         self.trace = trace
         self.calls = []
         self.branches = []
+        self.flags = None
         self.pc = 0
         self.steps = 0
         self.md = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
@@ -256,6 +265,53 @@ class Emu(object):
         kind, _ = self.reg_class(regid)
         return 4 if kind == 'w' else 8
 
+    # ---- condition flags ----
+    def _nz(self, r, w):
+        mask = (1 << (8 * w)) - 1
+        r &= mask
+        n = 1 if (r >> (8 * w - 1)) & 1 else 0
+        z = 1 if r == 0 else 0
+        return (n, z, 0, 0)
+
+    def _sub_flags(self, a, b, w):
+        mask = (1 << (8 * w)) - 1
+        sa = a & mask
+        sb = b & mask
+        r = (sa - sb) & mask
+        n, z, _, _ = self._nz(r, w)
+        c = 1 if sa >= sb else 0
+        sbit = 1 << (8 * w - 1)
+        v = 1 if (((sa ^ sb) & (sa ^ r) & sbit) != 0) else 0
+        return (n, z, c, v)
+
+    def _add_flags(self, a, b, w):
+        mask = (1 << (8 * w)) - 1
+        sa = a & mask
+        sb = b & mask
+        full = sa + sb
+        r = full & mask
+        n, z, _, _ = self._nz(r, w)
+        c = 1 if full > mask else 0
+        sbit = 1 << (8 * w - 1)
+        v = 1 if ((~(sa ^ sb) & (sa ^ r) & sbit) != 0) else 0
+        return (n, z, c, v)
+
+    def cond_holds(self, cond):
+        if self.flags is None:
+            return None
+        n, z, c, v = self.flags
+        c = c or 0
+        v = v or 0
+        return {
+            'eq': z == 1, 'ne': z == 0,
+            'cs': c == 1, 'hs': c == 1, 'cc': c == 0, 'lo': c == 0,
+            'mi': n == 1, 'pl': n == 0,
+            'vs': v == 1, 'vc': v == 0,
+            'hi': (c == 1 and z == 0), 'ls': not (c == 1 and z == 0),
+            'ge': n == v, 'lt': n != v,
+            'gt': (z == 0 and n == v), 'le': not (z == 0 and n == v),
+        }.get(cond)
+
     def do(self, ins):
         m = ins.mnemonic
         ops = ins.operands
@@ -284,8 +340,25 @@ class Emu(object):
             b = self.opv(ops[2])
             if is_sym(a) or is_sym(b):
                 self.setreg(ops[0].reg, Sym('%s%c%s' % (fmt(a), '+' if m.startswith('add') else '-', fmt(b))))
+                if m.endswith('s'):
+                    self.flags = None
             else:
+                w = self.reg_width(ops[0].reg)
+                if m.endswith('s'):
+                    self.flags = self._add_flags(a, b, w) if m.startswith('add') else self._sub_flags(a, b, w)
                 self.setreg(ops[0].reg, (a + b if m.startswith('add') else a - b) & 0xffffffffffffffff)
+        elif m in ('mvn',):
+            a = self.opv(ops[1])
+            if is_sym(a):
+                self.setreg(ops[0].reg, Sym('~%s' % fmt(a)))
+            else:
+                self.setreg(ops[0].reg, (~a) & 0xffffffffffffffff)
+        elif m in ('neg', 'negs'):
+            a = self.opv(ops[1])
+            if is_sym(a):
+                self.setreg(ops[0].reg, Sym('-%s' % fmt(a)))
+            else:
+                self.setreg(ops[0].reg, (-a) & 0xffffffffffffffff)
         elif m in ('eor', 'orr', 'and', 'bic', 'orn', 'eon'):
             a = self.opv(ops[1])
             b = self.opv(ops[2])
@@ -393,31 +466,61 @@ class Emu(object):
                 self.setreg(ops[0].reg, self.rd(addr, w))
                 self.setreg(ops[1].reg, self.rd(addr + w, w))
         elif m in ('cmp', 'cmn', 'tst'):
-            pass
+            a = self.opv(ops[0])
+            b = self.opv(ops[1]) if len(ops) > 1 else 0
+            w = self.reg_width(ops[0].reg) if ops[0].type == ARM64_OP_REG else 8
+            if not (is_sym(a) or is_sym(b)):
+                if m == 'cmp':
+                    self.flags = self._sub_flags(a, b, w)
+                elif m == 'cmn':
+                    self.flags = self._add_flags(a, b, w)
+                else:
+                    r = a & b
+                    self.flags = self._nz(r, w)
+            else:
+                self.flags = None
         elif m in ('csel', 'csinc', 'csinv', 'csneg'):
-            # condition unknown -> prefer operand 1
-            self.setreg(ops[0].reg, self.opv(ops[1]))
+            cond = ins.op_str.split(',')[-1].strip()
+            h = self.cond_holds(cond)
+            if h is None:
+                self.setreg(ops[0].reg, self.opv(ops[1]))
+            else:
+                v = self.opv(ops[1]) if h else self.opv(ops[2])
+                if m == 'csinc' and not h:
+                    v = v + 1 if not is_sym(v) else Sym('%s+1' % fmt(v))
+                if m == 'csinv' and not h:
+                    v = (~v) & 0xffffffffffffffff if not is_sym(v) else Sym('~%s' % fmt(v))
+                if m == 'csneg' and not h:
+                    v = (-v) & 0xffffffffffffffff if not is_sym(v) else Sym('-%s' % fmt(v))
+                self.setreg(ops[0].reg, v)
         elif m in ('cset', 'csetm'):
             self.setreg(ops[0].reg, 1)
         elif m in ('ccmp', 'ccmn'):
             pass
         elif m == 'br':
             return ('jmp', self.opv(ops[0]))
-        elif m in ('b', 'b.eq', 'b.ne', 'b.lt', 'b.gt', 'b.le', 'b.ge', 'b.hi', 'b.ls', 'b.cs', 'b.cc', 'b.mi', 'b.pl', 'b.vs', 'b.vc'):
+        elif m.startswith('b.') and m[2:] in ('eq', 'ne', 'lt', 'gt', 'le', 'ge', 'hi', 'ls', 'cs', 'hs', 'cc', 'lo', 'mi', 'pl', 'vs', 'vc'):
             tgt = self.opv(ops[0])
             if is_sym(tgt):
                 return ('stop', 'symbolic branch %s' % tgt.expr)
-            if m != 'b':
-                # condition unknown (flags not modelled) -> follow fallthrough
+            cond = m[2:]
+            h = self.cond_holds(cond)
+            if h is None:
                 self.branches.append((self.pc, tgt))
                 return None
+            return ('jmp', tgt) if h else None
+        elif m == 'b':
+            tgt = self.opv(ops[0])
+            if is_sym(tgt):
+                return ('stop', 'symbolic branch %s' % tgt.expr)
             return ('jmp', tgt)
         elif m in ('cbz', 'cbnz'):
             v = self.opv(ops[0])
             tgt = self.opv(ops[1])
             if is_sym(v):
+                # assume the object/pointer is non-nil (normal path)
                 self.branches.append((self.pc, tgt))
-                return None
+                return ('jmp', tgt) if m == 'cbnz' else None
             taken = (v == 0) if m == 'cbz' else (v != 0)
             return ('jmp', tgt) if taken else None
         elif m in ('tbz', 'tbnz'):
@@ -534,6 +637,11 @@ def main():
         for at, tgt in e.branches[:20]:
             print('    %#x -> %#x %s' % (at, tgt, SYM.get(tgt, '')))
     for kind, name, self_, args, step in e.calls:
+        if kind == 'call' and name in ('_objc_retain', '_objc_release', '_objc_storeStrong',
+                                       '_objc_autorelease', '_objc_retainAutoreleasedReturnValue',
+                                       '_objc_retainAutorelease', '_objc_retainAutoreleaseReturnValue',
+                                       '_objc_autoreleaseReturnValue', '_objc_destroyWeak'):
+            continue
         print('[%6d] %s %s' % (step, 'MSG ' if kind == 'msg' else 'CALL',
                                name))
         if kind == 'msg':

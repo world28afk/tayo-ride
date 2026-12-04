@@ -23,19 +23,20 @@ BIN = os.path.join(APPDIR, os.path.splitext(os.path.basename(APPDIR))[0])
 
 # Mach-O arm64 segments (verified earlier by tools/macho_info.py)
 SEGS = [
-    ('__TEXT', 0x100000000, 0x0c96c000, 0x0),
-    ('__DATA_CONST', 0x10c96c000, 0x05a0000, 0x0c96c000),
-    ('__DATA', 0x10cf0c000, 0x0dec000, 0x0cf0c000),
-    ('__LINKEDIT', 0x10edf4000, 0x89be420, 0x0dcfc000),
+    ('__TEXT', 0x100000000, 0x0c96c000, 0x0, 0x0c96c000),
+    ('__DATA_CONST', 0x10c96c000, 0x05a0000, 0x0c96c000, 0x05a0000),
+    ('__DATA', 0x10cf0c000, 0x1e94000, 0x0cf0c000, 0x0dec000),
+    ('__LLVM_COV', 0x10eda0000, 0x54000, 0x0dcf8000, 0x4000),
+    ('__LINKEDIT', 0x10edf4000, 0x89c0000, 0x0dcfc000, 0x89be420),
 ]
 
 _f = open(BIN, 'rb')
 
 
 def seg_of(addr):
-    for name, vm, size, off in SEGS:
-        if vm <= addr < vm + size:
-            return name, vm, size, off
+    for name, vm, vsize, off, fsize in SEGS:
+        if vm <= addr < vm + vsize:
+            return name, vm, vsize, off, fsize
     return None
 
 
@@ -43,10 +44,17 @@ def read_at(addr, n=256):
     s = seg_of(addr)
     if not s:
         return b''
-    name, vm, size, off = s
-    n = min(n, vm + size - addr)
-    _f.seek(off + (addr - vm))
-    return _f.read(n)
+    name, vm, vsize, off, fsize = s
+    n = min(n, vm + vsize - addr)
+    d = addr - vm
+    if d >= fsize:
+        return bytes(n)
+    got = min(n, fsize - d)
+    _f.seek(off + d)
+    b = _f.read(got)
+    if got < n:
+        b += bytes(n - got)
+    return b
 
 
 def u64(addr):

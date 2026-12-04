@@ -1166,7 +1166,7 @@ final class TFTVideoEncoder {
             guard let au = H264AnnexB.convert(sampleBuffer: sb) else { return }
             self.delegate?.encoder(self, didProduce: au, isKeyFrame: H264AnnexB.isKeyFrame(sb))
         }
-        VTCompressionSessionEncodeFrameWithOutputHandler(
+        VTCompressionSessionEncodeFrame(
             session,
             imageBuffer: pixelBuffer,
             presentationTimeStamp: presentationTimeStamp,
