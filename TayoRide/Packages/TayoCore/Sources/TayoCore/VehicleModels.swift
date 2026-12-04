@@ -1,5 +1,22 @@
 import Foundation
 
+/// 一把已配对的实体钥匙。
+public struct VehicleKey: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let keyID: String
+    public let isActive: Bool
+    public let memo: String?
+    public let createdAt: Date?
+
+    public init(id: String, keyID: String, isActive: Bool, memo: String?, createdAt: Date?) {
+        self.id = id
+        self.keyID = keyID
+        self.isActive = isActive
+        self.memo = memo
+        self.createdAt = createdAt
+    }
+}
+
 /// 车辆档案（对应原 App 的 `CarNewModel`）。
 public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
     public let id: String
@@ -21,6 +38,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
     public var keysCount: Int?
     /// 车主用户编号（4G 指令里的 `userCode`）
     public var userCode: String?
+    /// 已配对钥匙（云端 `gxPKEFactoryEntryUKeyList`）
+    public var keys: [VehicleKey]
 
     public init(
         id: String,
@@ -38,7 +57,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         imageName: String? = nil,
         topViewImageName: String? = nil,
         keysCount: Int? = nil,
-        userCode: String? = nil
+        userCode: String? = nil,
+        keys: [VehicleKey] = []
     ) {
         self.id = id
         self.pkeCode = pkeCode
@@ -56,6 +76,7 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         self.topViewImageName = topViewImageName
         self.keysCount = keysCount
         self.userCode = userCode
+        self.keys = keys
     }
 
     public var displayName: String {
@@ -66,7 +87,17 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         guard let pkeCode = json.string("pkeCode", "PKECode", "pkecode", "PkeCode") else { return nil }
         let id = json.string("carID", "carId", "id") ?? pkeCode
         let keyList = json.array("gxPKEFactoryEntryUKeyList")
-        let activeKeys = keyList.filter { $0.bool("isTrue") ?? true }.count
+        let keys = keyList.compactMap { item -> VehicleKey? in
+            guard let keyID = item.string("keyID"), !keyID.isEmpty else { return nil }
+            return VehicleKey(
+                id: item.string("id") ?? keyID,
+                keyID: keyID,
+                isActive: item.bool("isTrue") ?? true,
+                memo: item.string("cMemo", "memo"),
+                createdAt: item.string("createTime").flatMap(ISO8601.date(from:))
+            )
+        }
+        let activeKeys = keys.filter(\.isActive).count
         let declaredKeys = json.int("newKeysCount") ?? 0
         return Vehicle(
             id: id,
@@ -84,7 +115,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
             imageName: json.string("indexImg", "smallImg"),
             topViewImageName: json.string("indexTopViewImg"),
             keysCount: activeKeys > 0 ? activeKeys : declaredKeys,
-            userCode: json.string("userCode", "userID", "userid")
+            userCode: json.string("userCode", "userID", "userid"),
+            keys: keys
         )
     }
 }
@@ -258,11 +290,19 @@ public struct TrackPoint: Codable, Equatable, Sendable {
     public let timestamp: Date
     public let coordinate: Coordinate
     public let speedKmh: Double?
+    /// 车辆总里程（云端 `oDOMileages`），用于精确计算骑行里程。
+    public let odometerKm: Double?
 
-    public init(timestamp: Date, coordinate: Coordinate, speedKmh: Double? = nil) {
+    public init(
+        timestamp: Date,
+        coordinate: Coordinate,
+        speedKmh: Double? = nil,
+        odometerKm: Double? = nil
+    ) {
         self.timestamp = timestamp
         self.coordinate = coordinate
         self.speedKmh = speedKmh
+        self.odometerKm = odometerKm
     }
 }
 

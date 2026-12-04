@@ -187,6 +187,17 @@ public final class APIService: ObservableObject {
     }
 
     /// 取消授权：`POST /authorization/cancelAuthorization/{authId}`。
+    /// 申请清除失效钥匙。
+    public func applyClearKey(pkeCode: String, reason: String) async throws {
+        let json = try await client.post(
+            path: APIEndpoint.applyClearKey,
+            form: ["pkeCode": pkeCode, "reason": reason]
+        )
+        if let code = json.int("code"), code != 200, code != 0 {
+            throw APIError.server(json.string("msg") ?? "提交失败")
+        }
+    }
+
     public func cancelAuthorization(id: String) async throws {
         let json = try await client.post(
             path: APIEndpoint.cancelAuthorizationPath(authId: id)
@@ -344,7 +355,8 @@ public final class APIService: ObservableObject {
         return TrackPoint(
             timestamp: time,
             coordinate: Coordinate(latitude: lat, longitude: lon),
-            speedKmh: json.double("speed")
+            speedKmh: json.double("speed"),
+            odometerKm: json.double("oDOMileages", "odomileages", "oDOMileage")
         )
     }
 

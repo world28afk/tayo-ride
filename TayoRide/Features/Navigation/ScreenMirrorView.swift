@@ -114,9 +114,13 @@ struct ScreenMirrorPanel: View {
                 if let error {
                     joinError = error.localizedDescription
                     joinedInstrument = false
+                    env.projection.fail(error.localizedDescription)
                 } else {
                     joinError = nil
                     joinedInstrument = true
+                    env.projection.adopt(ssid: ssid, machineType: machineType)
+                    host = env.projection.host
+                    port = env.projection.port
                     env.toast = "已连接仪表 WiFi"
                 }
             }
@@ -332,27 +336,5 @@ struct BroadcastPickerButton: UIViewRepresentable {
 
     func updateUIView(_ uiView: RPSystemBroadcastPickerView, context: Context) {
         uiView.preferredExtension = extensionID
-    }
-}
-
-/// 连接仪表 WiFi。iOS 不允许直接读取/切换 WiFi，只能通过 NEHotspotConfiguration 申请加入。
-enum InstrumentWiFi {
-    static func join(ssid: String, password: String, completion: @escaping (Error?) -> Void) {
-        let configuration: NEHotspotConfiguration
-        if password.isEmpty {
-            configuration = NEHotspotConfiguration(ssid: ssid)
-        } else {
-            configuration = NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
-        }
-        configuration.joinOnce = false
-        NEHotspotConfigurationManager.shared.apply(configuration) { error in
-            if let error = error as NSError?,
-               error.domain == NEHotspotConfigurationErrorDomain,
-               error.code == NEHotspotConfigurationError.alreadyAssociated.rawValue {
-                completion(nil)
-                return
-            }
-            completion(error)
-        }
     }
 }

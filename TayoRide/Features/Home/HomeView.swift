@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var showTracks = false
     @State private var showVehicleInfo = false
     @State private var showCommLog = false
+    @State private var showDigitalKey = false
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
     private var telemetry: VehicleTelemetry { model.snapshot.telemetry }
@@ -54,6 +55,11 @@ struct HomeView: View {
                 CommLogSheet()
                     .environmentObject(env)
                     .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $showDigitalKey) {
+                NavigationStack {
+                    DigitalKeyView().environmentObject(env)
+                }
             }
             .navigationDestination(isPresented: $showLocation) {
                 VehicleLocationView(location: model.snapshot.location, vehicleName: vehicle?.displayName ?? "我的摩托车")
@@ -321,9 +327,9 @@ struct HomeView: View {
             moduleTile(
                 title: "数字钥匙",
                 value: "\(vehicle?.keysCount ?? 0) 把",
-                subtitle: "授权管理",
+                subtitle: "查看已配对钥匙",
                 icon: "key.fill"
-            ) { showAuth = true }
+            ) { showDigitalKey = true }
 
             moduleTile(
                 title: "通信日志",
@@ -470,7 +476,6 @@ struct HomeView: View {
                 gridItem("授权管理", "person.badge.key") { showAuth = true }
                 gridItem("骑行轨迹", "chart.bar.xaxis") { showTracks = true }
                 gridItem("故障诊断", "stethoscope") { showFaults = true }
-                gridItem("连接车辆", "antenna.radiowaves.left.and.right") { showConnection = true }
             }
         }
     }

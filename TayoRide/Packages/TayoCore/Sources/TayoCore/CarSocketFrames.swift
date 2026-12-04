@@ -111,6 +111,7 @@ public enum CarSocketFrames {
     }
 
     public static func succeeded(_ message: String, action: Int) -> Bool {
-        message.contains("*AM,\(action),1#")
+        if message.contains(",OK#") || message.hasSuffix("OK#") { return true }
+        return message.contains("*AM,\(action),1#")
     }
 }

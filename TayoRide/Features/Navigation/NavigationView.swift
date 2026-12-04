@@ -16,6 +16,8 @@ struct NavigationScreen: View {
     @State private var completer = SearchCompleter()
     @State private var isStarting = false
     @State private var errorText: String?
+    @State private var showScanner = false
+    @State private var connectError: String?
 
     private var navigation: NavigationSession { env.navigation }
 
@@ -32,19 +34,23 @@ struct NavigationScreen: View {
                 .pickerStyle(.segmented)
 
                 if mode == .navigation {
-                    if navigation.isActive {
-                        activePanel
+                    if !env.projection.isConnected {
+                        navConnectPanel
                     } else {
-                        searchPanel
-                    }
-                    if let errorText {
-                        Card {
-                            Text(errorText)
-                                .font(Theme.Font.caption)
-                                .foregroundStyle(Theme.Palette.danger)
+                        if navigation.isActive {
+                            activePanel
+                        } else {
+                            searchPanel
                         }
+                        if let errorText {
+                            Card {
+                                Text(errorText)
+                                    .font(Theme.Font.caption)
+                                    .foregroundStyle(Theme.Palette.danger)
+                            }
+                        }
+                        backgroundCard
                     }
-                    backgroundCard
                 } else {
                     ScreenMirrorPanel()
                 }
@@ -58,6 +64,57 @@ struct NavigationScreen: View {
         .onAppear {
             completer.onUpdate = { completions = $0 }
             navigation.requestLocationPermission()
+        }
+        .sheet(isPresented: $showScanner) {
+            QRScannerView { code in
+                showScanner = false
+                connectInstrument(code)
+            }
+        }
+    }
+
+    // MARK: - 投屏导航：先连仪表
+
+    private var navConnectPanel: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            Card {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    SectionHeader("先连接仪表", subtitle: "投屏导航也需要扫码")
+                    Text("仪表打开「手机投屏」界面后显示二维码。扫描并连接仪表 WiFi 后，导航画面才能投到仪表。")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                    PrimaryButton("扫描仪表二维码", systemImage: "qrcode.viewfinder") {
+                        showScanner = true
+                    }
+                    if let connectError {
+                        Text(connectError)
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.danger)
+                    }
+                }
+            }
+        }
+    }
+
+    private func connectInstrument(_ raw: String) {
+        let params = InstrumentFirmwareView.queryParameters(raw)
+        guard let ssid = params["ssid"], !ssid.isEmpty else {
+            connectError = "二维码里没有 ssid，请确认扫描的是仪表投屏二维码。"
+            return
+        }
+        let password = params["pwd"] ?? ""
+        let machineType = params["machinetype"] ?? ""
+        InstrumentWiFi.join(ssid: ssid, password: password) { error in
+            Task { @MainActor in
+                if let error {
+                    connectError = error.localizedDescription
+                    env.projection.fail(error.localizedDescription)
+                } else {
+                    connectError = nil
+                    env.projection.adopt(ssid: ssid, machineType: machineType)
+                    env.toast = "已连接仪表 WiFi"
+                }
+            }
         }
     }
 
@@ -209,7 +266,10 @@ struct NavigationScreen: View {
                 errorText = "没有找到该地点"
                 return
             }
-            if env.ble.state.isReady, let pke = env.session.currentVehicle?.pkeCode {
+            if env.projection.isConnected,
+               let port = UInt16(env.projection.port) {
+                navigation.transport = TCPFrameTransport(host: env.projection.host, port: port)
+            } else if env.ble.state.isReady, let pke = env.session.currentVehicle?.pkeCode {
                 navigation.transport = BLEHUDTransport(ble: env.ble, pkeCode: pke)
             } else {
                 navigation.transport = LoopbackTransport()

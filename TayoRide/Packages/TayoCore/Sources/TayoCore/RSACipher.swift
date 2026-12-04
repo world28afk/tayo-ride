@@ -14,8 +14,8 @@ public enum RSACipher {
         case tooLong
     }
 
-    /// 从 IPA 提取的公钥（base64 SPKI）。
-    public static let publicKeyBase64 = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo2zM2o92+nnaCrBpst+uscIpU9n6eiBIFu6131I+rCu6edcBptmKUCtXL8yKtVDKRgbawO4F7E03YFy6+IbKxpZrtZueptSSxwxqFUD5065BDjxqu7m+jbUvgljsCjeqE6jg17vmdNy2HOi8mfLzH+ERnlHJCgw/hnfys9jYeae75BpwQzFFBqr/VXQ4VNjokjpPLDxQOWWaXsJ2nY/v2U6FsD1d1zikyzajon+E68gisjP4nNhSjE2c99J3bpN43EVK/9anvLat1yGfhipCalqf6EuF0j0fM73vHC29KzotFIGYQlGYfO60mEYJUPFOA+vXUiOdBirD20s6kj+f/hnfys9j1FKTi5cwIDAQAB"
+    /// 从 IPA 提取的公钥（base64 SPKI，已按 DER 长度裁剪为 294 字节）。
+    public static let publicKeyBase64 = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo2zM2o92+nnaCrBpst+uscIpU9n6eiBIFu6131I+rCu6edcBptmKUCtXL8yKtVDKRgbawO4F7E03YFy6+IbKxpZrtZueptSSxwxqFUD5065BDjxqu7m+jbUvgljsCjeqE6jg17vmdNy2HOi8mfLzH+ERnlHJCgw/hnfys9jYeae75BpwQzFFBqr/VXQ4VNjokjpPLDxQOWWaXsJ2nY/v2U6FsD1d1zikyzajon+E68gisjP4nNhSjE2c99J3bpN43EVK/9anvLat1yGfhipCalqf6EuF0j0fM73vHC29KzotFIGYQlGYfO60mEYJUPFOA+vXUiOdBirD20s6kj+f/hnfys9j"
 
     /// PKCS#1 最大明文长度：blockSize - 11（2048 位 = 245）。
     public static let maxPlaintext = 245
@@ -27,7 +27,7 @@ public enum RSACipher {
         guard let der = Data(base64Encoded: publicKeyBase64) else {
             throw CipherError.invalidKey
         }
-        let pkcs1 = stripSPKI(der)
+        let pkcs1 = trimDER(stripSPKI(der))
         let attributes: [CFString: Any] = [
             kSecAttrKeyType: kSecAttrKeyTypeRSA,
             kSecAttrKeyClass: kSecAttrKeyClassPublic
@@ -72,5 +72,26 @@ public enum RSACipher {
             return der
         }
         return der.subdata(in: header.count..<der.count)
+    }
+
+    /// 按 DER 外层 SEQUENCE 的长度裁剪，去掉字符串拼接带来的尾随字节。
+    static func trimDER(_ data: Data) -> Data {
+        guard data.count >= 4, data[0] == 0x30 else { return data }
+        let first = Int(data[1])
+        var length = 0
+        var header = 2
+        if first & 0x80 == 0 {
+            length = first
+        } else {
+            let count = first & 0x7f
+            guard count > 0, count <= 3, data.count >= 2 + count else { return data }
+            for index in 0..<count {
+                length = (length << 8) | Int(data[2 + index])
+            }
+            header = 2 + count
+        }
+        let total = header + length
+        guard total >= 8, total <= data.count else { return data }
+        return data.prefix(total)
     }
 }

@@ -44,9 +44,9 @@ struct RideStatsView: View {
                             StatTile("平均速度", value: stats.averageSpeed > 0 ? String(format: "%.0f", stats.averageSpeed) : "--", unit: "km/h", systemImage: "speedometer")
                         }
                         HStack {
-                            StatTile("骑行里程", value: String(format: "%.1f", stats.distanceKm), unit: "km", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
-                            Divider().frame(height: 40)
                             StatTile("骑行时长", value: "\(stats.movingMinutes / 60)h\(stats.movingMinutes % 60)m", unit: "", systemImage: "clock")
+                            Divider().frame(height: 40)
+                            StatTile("骑行次数", value: "\(stats.sessions)", unit: "次", systemImage: "flag.checkered")
                         }
                         if let statsError {
                             Text(statsError)
@@ -141,39 +141,43 @@ struct RideStatsView: View {
         }
     }
 
-    /// 按 10 分钟无点切分骑行段，统计次数/里程/速度。
+    /// 按 10 分钟无点切分骑行段，用速度积分计算里程/均速，避免 GPS 抖动放大里程。
     static func compute(_ points: [TrackPoint]) -> PeriodStats {
         let sorted = points.sorted { $0.timestamp < $1.timestamp }
-        guard sorted.count > 1 else {
-            return PeriodStats(sessions: sorted.isEmpty ? 0 : 1, maxSpeed: sorted.first?.speedKmh ?? 0)
+        guard let first = sorted.first else { return PeriodStats() }
+        if sorted.count == 1 {
+            return PeriodStats(sessions: 1, maxSpeed: first.speedKmh ?? 0)
         }
         var stats = PeriodStats()
-        var previous = sorted[0]
         var distance = 0.0
         var movingSeconds = 0.0
-        var maxSpeed = sorted[0].speedKmh ?? 0
+        var maxSpeed = 0.0
+        var sessions = 1
+        var previous = first
 
         for point in sorted.dropFirst() {
             let gap = point.timestamp.timeIntervalSince(previous.timestamp)
             if gap > 600 {
-                stats.sessions += 1
-            } else {
-                distance += APIService.haversine(
-                    CLLocationCoordinate2D(latitude: previous.coordinate.latitude, longitude: previous.coordinate.longitude),
-                    CLLocationCoordinate2D(latitude: point.coordinate.latitude, longitude: point.coordinate.longitude)
-                ) / 1000
-                if gap > 0 { movingSeconds += gap }
+                sessions += 1
+                previous = point
+                continue
             }
-            maxSpeed = max(maxSpeed, point.speedKmh ?? 0)
+            let speed = min(max(point.speedKmh ?? 0, 0), 200)
+            let previousSpeed = min(max(previous.speedKmh ?? 0, 0), 200)
+            let average = (speed + previousSpeed) / 2
+            if gap > 0, average > 0 {
+                distance += average * gap / 3600
+                movingSeconds += gap
+            }
+            maxSpeed = max(maxSpeed, speed, previousSpeed)
             previous = point
         }
-        stats.sessions += 1
+
+        stats.sessions = sessions
         stats.distanceKm = distance
         stats.maxSpeed = maxSpeed
         stats.movingMinutes = Int(movingSeconds / 60)
-        if movingSeconds > 0 {
-            stats.averageSpeed = distance / (movingSeconds / 3600)
-        }
+        stats.averageSpeed = movingSeconds > 0 ? distance / (movingSeconds / 3600) : 0
         return stats
     }
 

@@ -19,6 +19,7 @@ public final class AppEnvironment: ObservableObject {
     public let wifiOTA: WiFiOTAClient
     public let navigation: NavigationSession
     let carSocket: CarSocketService
+    let projection = ProjectionLink()
 
     @Published public var isBootstrapping = false
     @Published public var toast: String?
@@ -139,6 +140,7 @@ public final class AppEnvironment: ObservableObject {
             ble.objectWillChange,
             navigation.objectWillChange,
             carSocket.objectWillChange,
+            projection.objectWillChange,
             flasher.objectWillChange,
             wifiOTA.objectWillChange,
             downloader.objectWillChange

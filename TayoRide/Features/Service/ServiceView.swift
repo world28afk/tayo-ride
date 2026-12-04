@@ -114,7 +114,10 @@ struct ServiceView: View {
             }
             .buttonStyle(.plain)
 
-            row("保养提醒", maintenanceText, "calendar.badge.clock")
+            NavigationLink { MaintenanceView().environmentObject(env) } label: {
+                row("保养提醒", maintenanceText, "calendar.badge.clock")
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -133,11 +136,6 @@ struct ServiceView: View {
 
             NavigationLink { RideStatsView().environmentObject(env) } label: {
                 row("骑行数据", "里程、速度与油耗统计", "chart.bar.xaxis")
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink { MaintenanceView().environmentObject(env) } label: {
-                row("保养提醒", maintenanceText, "calendar.badge.clock")
             }
             .buttonStyle(.plain)
 

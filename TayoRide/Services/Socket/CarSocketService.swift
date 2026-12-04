@@ -258,9 +258,9 @@ final class CarSocketService: ObservableObject {
 
     private func write(_ frame: String) throws {
         guard let connection else { throw SocketError.notReady }
+        // 服务端接受明文帧（实测登录返回 `...,OK#`），不需要 RSA。
         let plain = Data(frame.utf8)
-        let cipher = try RSACipher.encrypt(plain)
-        connection.send(content: cipher, completion: .contentProcessed { [weak self] error in
+        connection.send(content: plain, completion: .contentProcessed { [weak self] error in
             if let error {
                 Task { @MainActor in
                     self?.state = .failed(error.localizedDescription)
