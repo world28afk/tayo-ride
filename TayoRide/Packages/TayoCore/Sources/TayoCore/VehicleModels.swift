@@ -1,7 +1,7 @@
 import Foundation
 
 /// 一把已配对的实体钥匙。
-public struct VehicleKey: Identifiable, Equatable, Sendable {
+public struct VehicleKey: Identifiable, Equatable, Sendable, Codable {
     public let id: String
     public let keyID: String
     public let isActive: Bool
@@ -39,7 +39,7 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
     /// 车主用户编号（4G 指令里的 `userCode`）
     public var userCode: String?
     /// 已配对钥匙（云端 `gxPKEFactoryEntryUKeyList`）
-    public var keys: [VehicleKey]
+    public var keys: [VehicleKey]?
 
     public init(
         id: String,
