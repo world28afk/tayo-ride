@@ -105,6 +105,11 @@ public final class AppEnvironment: ObservableObject {
            let json = try? await api.loadUserCenter() {
             userCode = json.object("data")?.object("myCarData")?.string("userCode", "userID") ?? ""
         }
+        if userCode.isEmpty,
+           let token = api.currentToken,
+           let sub = JWT.payload(token)?["sub"] as? String {
+            userCode = sub
+        }
         try await carSocket.connectIfNeeded(
             userCode: userCode,
             uuid: DeviceIdentity.deviceId,
