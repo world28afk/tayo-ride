@@ -242,7 +242,7 @@ struct BroadcastPickerButton: UIViewRepresentable {
         return view
     }
 
-    func updateUIViewController(_ uiView: RPSystemBroadcastPickerView, context: Context) {
+    func updateUIView(_ uiView: RPSystemBroadcastPickerView, context: Context) {
         uiView.preferredExtension = extensionID
     }
 }

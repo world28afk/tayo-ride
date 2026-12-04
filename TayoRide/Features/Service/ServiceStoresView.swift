@@ -269,30 +269,35 @@ final class StoreLocator: NSObject, ObservableObject, CLLocationManagerDelegate 
         pending.forEach { $0.resume() }
     }
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        if manager.authorizationStatus == .authorizedWhenInUse
-            || manager.authorizationStatus == .authorizedAlways {
-            manager.requestLocation()
-            statusText = "定位中…"
-        } else if manager.authorizationStatus == .denied {
-            statusText = "定位权限未开启"
-            flush()
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if status == .authorizedWhenInUse || status == .authorizedAlways {
+                self.manager.requestLocation()
+                self.statusText = "定位中…"
+            } else if status == .denied {
+                self.statusText = "定位权限未开启"
+                self.flush()
+            }
         }
     }
 
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
-        coordinate = location.coordinate
-        statusText = String(
-            format: "%.4f, %.4f",
-            location.coordinate.latitude,
-            location.coordinate.longitude
-        )
-        flush()
+        let coordinate = location.coordinate
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.coordinate = coordinate
+            self.statusText = String(format: "%.4f, %.4f", coordinate.latitude, coordinate.longitude)
+            self.flush()
+        }
     }
 
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        statusText = "定位失败"
-        flush()
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor [weak self] in
+            self?.statusText = "定位失败"
+            self?.flush()
+        }
     }
 }
