@@ -44,6 +44,20 @@ public final class AppEnvironment: ObservableObject {
 
         if let token = session.session?.accessToken {
             api.restoreToken(token)
+        } else if let seed = TokenSeed.loadBundledToken(), TokenSeed.isValid(seed) {
+            // 用构建时注入的官方令牌种子先跑起来（mPaaS RPC 未打通前的过渡方案）。
+            let claims = TokenSeed.claims(from: seed)
+            let seeded = LoginSession(
+                accessToken: seed,
+                refreshToken: nil,
+                expiresIn: nil,
+                tokenType: "Bearer",
+                userId: claims.userId,
+                userName: nil,
+                channel: "209"
+            )
+            session.save(seeded)
+            api.restoreToken(seed)
         }
         ble.telemetrySchema = Self.loadTelemetrySchema()
         forwardChildChanges()

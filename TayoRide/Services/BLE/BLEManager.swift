@@ -175,6 +175,11 @@ public final class BLEManager: NSObject, ObservableObject {
         try write(frame)
     }
 
+    /// 发送原始 AT 指令（车辆参数 / 氛围灯 / 复位），不经 `*BT` 封装。
+    public func sendAT(_ command: String) throws {
+        try write(command)
+    }
+
     /// 等待指定通道/键的应答。
     public func waitFor(channel: String, key: String, timeout: TimeInterval = 8) async throws -> BikeResponse {
         try await withCheckedThrowingContinuation { continuation in

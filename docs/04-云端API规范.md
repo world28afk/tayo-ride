@@ -86,6 +86,24 @@ X-Request-AppVersion: 1.67
 
 > 路径均为相对基址。参数列为反汇编中可确认的字段，未确认的标注「待抓包」。
 
+### 3.0 请求方法与鉴权（来自官方 App 抓包）
+
+官方 1.67 的业务接口全部是 **GET**，只带 `X-Token`：
+
+```
+GET /zontespkeapp/api/pkeapp/motor/getMyMotorList?source=myList
+X-Token: <accessToken>
+```
+
+- 用 POST 调同一路径会返回 `Request method 'POST' is not supported`
+- 业务请求**不要**带 `Authorization: Basic`，带了会被判成无效令牌
+- `X-Token` 来自 mPaaS 加密网关 `https://mgw.mpaas.cn-hangzhou.aliyuncs.com/mgw.htm`
+  （`operation-type: com.tayo.msbox.login`，body 为 `x-mgs-encryption: 1` 密文，纯 HTTP 无法复现）
+
+因此 App 侧用「令牌种子」过渡：CI 从仓库 Secret `TAYO_SEED_TOKEN` 注入
+`Resources/seed_token.txt`，首次启动直接使用；过期后在「设置 → 云端令牌」粘贴新令牌。
+
+
 ### 3.1 车辆
 
 | 方法 | 路径 | 主要参数 | 说明 |

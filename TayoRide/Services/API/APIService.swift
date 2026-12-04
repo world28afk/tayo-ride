@@ -49,7 +49,7 @@ public final class APIService: ObservableObject {
 
     @discardableResult
     public func loadVehicles() async throws -> [Vehicle] {
-        let json = try await client.post(path: APIEndpoint.myMotorList)
+        let json = try await client.get(path: APIEndpoint.myMotorList, query: ["source": "myList"])
         let items = json.list("data", "list", "motorList", "rows")
         let vehicles = items.compactMap(Vehicle.from)
         session.update(vehicles: vehicles)
@@ -57,45 +57,46 @@ public final class APIService: ObservableObject {
     }
 
     public func loadHomeSnapshot() async throws -> HomeSnapshot {
-        let json = try await client.post(path: APIEndpoint.homeData)
+        guard let vehicle = session.currentVehicle else { throw ServiceError.missingVehicle }
+        let json = try await client.get(path: APIEndpoint.homeData, query: ["pkeCode": vehicle.pkeCode])
         return HomeSnapshot.from(json)
     }
 
     public func loadUserCenter() async throws -> JSONObject {
-        try await client.post(path: APIEndpoint.userCenterData)
+        try await client.get(path: APIEndpoint.userCenterData)
     }
 
     // MARK: - 固件
 
     /// 当前车型可升级固件列表（对应原 App 的「固件升级」页）。
     public func loadFirmwareList(pkeCode: String) async throws -> [FirmwareItem] {
-        let json = try await client.post(path: APIEndpoint.firmwareList, form: ["pkeCode": pkeCode])
+        let json = try await client.get(path: APIEndpoint.firmwareList, query: ["pkeCode": pkeCode])
         return Self.mapFirmware(json)
     }
 
     /// 当前车型全部历史固件（需求 4 / 5 的数据源）。
     public func loadFirmwareHistory(pkeCode: String) async throws -> [FirmwareItem] {
-        let json = try await client.post(path: APIEndpoint.firmwareHistory, form: ["pkeCode": pkeCode])
+        let json = try await client.get(path: APIEndpoint.firmwareHistory, query: ["pkeCode": pkeCode])
         return Self.mapFirmware(json)
     }
 
     /// 仪表固件目录（按 itemCode 查询）。
-    public func loadInstrumentFirmware(itemCode: String) async throws -> [FirmwareItem] {
-        let json = try await client.post(
+    public func loadInstrumentFirmware(itemCode: String, firmware: String = "1") async throws -> [FirmwareItem] {
+        let json = try await client.get(
             path: APIEndpoint.instrumentList,
-            form: ["itemCode": itemCode]
+            query: ["itemCode": itemCode, "firmware": firmware]
         )
         return Self.mapFirmware(json)
     }
 
     public func loadFirmwareDetail(id: String) async throws -> FirmwareItem? {
-        let json = try await client.post(path: APIEndpoint.firmwareByID, form: ["firmwareID": id, "id": id])
+        let json = try await client.get(path: APIEndpoint.firmwareByID, query: ["firmwareID": id])
         return Self.mapFirmware(json).first
     }
 
     /// 文件下载基址（部分版本返回 CDN 域名）。
     public func loadFileBaseURL() async throws -> URL? {
-        let json = try await client.post(path: APIEndpoint.fileBaseURL)
+        let json = try await client.get(path: APIEndpoint.fileBaseURL)
         return json.string("baseUrl", "url", "fileBaseUrl", "path").flatMap(URL.init(string:))
     }
 
@@ -108,9 +109,9 @@ public final class APIService: ObservableObject {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
 
-        let json = try await client.post(
+        let json = try await client.get(
             path: APIEndpoint.selectLocation,
-            form: ["carCode": pkeCode, "startTime": formatter.string(from: start), "endTime": formatter.string(from: end)]
+            query: ["carCode": pkeCode, "startTime": formatter.string(from: start), "endTime": formatter.string(from: end)]
         )
         let items = json.list("data", "list", "rows", "trackList")
         return items.compactMap(Self.mapTrack)

@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var voiceEnabled = true
     @State private var backgroundProjection = true
     @State private var exportedCSV: String?
+    @State private var tokenInput = ""
+    @State private var tokenMessage: String?
 
     var body: some View {
         Form {
@@ -57,8 +59,28 @@ struct SettingsView: View {
                 InfoRow("接口环境", value: "生产")
                 InfoRow("车辆协议", value: "BLE 6E400001")
                 InfoRow("已连接车辆", value: env.ble.connectedName ?? "--")
+                if let exp = env.session.session.flatMap({ TokenSeed.claims(from: $0.accessToken).expiresAt }) {
+                    InfoRow("令牌到期", value: exp.formatted(date: .abbreviated, time: .shortened))
+                }
             } header: {
                 Text("诊断")
+            }
+
+            Section {
+                SecureField("粘贴官方 App 的 X-Token", text: $tokenInput)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("保存令牌") { applyToken() }
+                    .disabled(tokenInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                if let tokenMessage {
+                    Text(tokenMessage)
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                }
+            } header: {
+                Text("云端令牌")
+            } footer: {
+                Text("App 通道令牌由 mPaaS 加密下发，纯 HTTP 无法获取。抓包拿到 X-Token 后可在此粘贴，车辆与固件接口即可使用；令牌约 15 天过期。")
             }
         }
         .navigationTitle("设置")
@@ -68,5 +90,29 @@ struct SettingsView: View {
             voiceEnabled = env.navigation.voiceEnabled
             backgroundProjection = env.navigation.backgroundProjection
         }
+    }
+
+    private func applyToken() {
+        let token = tokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { return }
+        guard TokenSeed.isValid(token) else {
+            tokenMessage = "令牌已过期，请重新抓包"
+            return
+        }
+        let claims = TokenSeed.claims(from: token)
+        let session = LoginSession(
+            accessToken: token,
+            refreshToken: nil,
+            expiresIn: nil,
+            tokenType: "Bearer",
+            userId: claims.userId,
+            userName: env.session.session?.userName,
+            channel: "209"
+        )
+        env.session.save(session)
+        env.api.restoreToken(token)
+        tokenInput = ""
+        tokenMessage = "已保存，返回首页下拉刷新"
+        Task { try? await env.api.loadVehicles() }
     }
 }

@@ -41,6 +41,18 @@ jobs:
         working-directory: TayoRide
         run: xcodegen generate
 
+      - name: 注入令牌种子
+        working-directory: TayoRide
+        env:
+          SEED: ${{ secrets.TAYO_SEED_TOKEN }}
+        run: |
+          if [ -n "$SEED" ]; then
+            printf '%s' "$SEED" > Resources/seed_token.txt
+            echo "seed token injected (${#SEED} chars)"
+          else
+            echo "no seed token"
+          fi
+
       - name: 编译（模拟器）
         working-directory: TayoRide
         run: |

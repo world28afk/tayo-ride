@@ -116,31 +116,54 @@ struct VehicleView: View {
     }
 
     private var navigationEntry: some View {
-        NavigationLink {
-            NavigationScreen()
-                .environmentObject(env)
-        } label: {
-            Card {
-                HStack(spacing: Theme.Spacing.md) {
-                    Image(systemName: "location.north.line.fill")
-                        .font(.system(size: 26))
-                        .foregroundStyle(Theme.Palette.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("息屏投屏导航")
-                            .font(Theme.Font.headline)
-                            .foregroundStyle(Theme.Palette.textPrimary)
-                        Text("锁屏后仍持续在仪表上显示路线")
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
+        VStack(spacing: Theme.Spacing.sm) {
+            NavigationLink {
+                NavigationScreen()
+                    .environmentObject(env)
+            } label: {
+                entryRow(
+                    title: "息屏投屏导航",
+                    subtitle: "锁屏后仍持续在仪表上显示路线",
+                    systemImage: "location.north.line.fill"
+                )
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                VehicleSettingsView()
+                    .environmentObject(env)
+            } label: {
+                entryRow(
+                    title: "车辆设置",
+                    subtitle: "ESS 双闪、坐垫键、参数读写",
+                    systemImage: "slider.horizontal.3"
+                )
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func entryRow(title: String, subtitle: String, systemImage: String) -> some View {
+        Card {
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 22))
+                    .foregroundStyle(Theme.Palette.accent)
+                    .frame(width: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(Theme.Font.headline)
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                    Text(subtitle)
+                        .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
                 }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
         }
-        .buttonStyle(.plain)
     }
 
     private var keyCard: some View {
