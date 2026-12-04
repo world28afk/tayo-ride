@@ -18,7 +18,7 @@ public final class AppEnvironment: ObservableObject {
     public let flasher: DashboardFlasher
     public let wifiOTA: WiFiOTAClient
     public let navigation: NavigationSession
-    public let carSocket: CarSocketService
+    let carSocket: CarSocketService
 
     @Published public var isBootstrapping = false
     @Published public var toast: String?
