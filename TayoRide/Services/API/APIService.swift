@@ -120,11 +120,11 @@ public final class APIService: ObservableObject {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
 
-        let start = json.string("startTime", "start", "beginTime").flatMap(ISO8601.date(from))
-            ?? json.string("startTime", "start").flatMap(formatter.date(from))
+        let start = json.string("startTime", "start", "beginTime").flatMap { ISO8601.date(from: $0) }
+            ?? json.string("startTime", "start").flatMap { formatter.date(from: $0) }
             ?? Date()
-        let end = json.string("endTime", "end").flatMap(ISO8601.date(from))
-            ?? json.string("endTime", "end").flatMap(formatter.date(from))
+        let end = json.string("endTime", "end").flatMap { ISO8601.date(from: $0) }
+            ?? json.string("endTime", "end").flatMap { formatter.date(from: $0) }
             ?? start
 
         var points: [TrackPoint] = []
