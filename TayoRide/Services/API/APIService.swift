@@ -55,7 +55,12 @@ public final class APIService: ObservableObject {
     // MARK: - 登录
 
     public func login(account: String, password: String) async throws -> LoginSession {
+        let previousToken = client.token
         let result = try await client.login(account: account, password: password)
+        if !result.hasVehicleScope, previousToken != nil {
+            client.token = previousToken
+            throw APIError.server("账号密码登录成功，但该通道没有车辆权限；已保留现有会话。")
+        }
         session.save(result)
         session.saveCredentials(account: account, password: password)
         return result

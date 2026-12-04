@@ -198,6 +198,7 @@ public final class APIClient {
     public func login(account: String, password: String) async throws -> LoginSession {
         // 官方 App 登录走 mPaaS RPC（sys=209），普通 HTTP 会被网关拒绝；
         // Web 通道（sys=212）只给 message 权限。这里枚举通道，优先拿车辆权限。
+        let previousToken = token
         var best: LoginSession?
         var lastError: Error?
         let systems = ["209", "212", "210", "211", "213", "208", "214", "215", "216", "217", "218", "200", "201"]
@@ -207,7 +208,7 @@ public final class APIClient {
                 do {
                     let session = try await performLogin(account: account, password: password, sys: sys, credential: form)
                     if session.hasVehicleScope {
-                        self.token = session.accessToken
+                        token = session.accessToken
                         return session
                     }
                     if best == nil { best = session }
@@ -224,9 +225,15 @@ public final class APIClient {
             }
         }
         if let best {
-            self.token = best.accessToken
+            // 没有车辆权限时，不要覆盖已有的可用会话。
+            if previousToken == nil {
+                token = best.accessToken
+            } else {
+                token = previousToken
+            }
             return best
         }
+        token = previousToken
         throw lastError ?? APIError.server("登录失败")
     }
 
@@ -285,7 +292,6 @@ public final class APIClient {
             userName: userObject?.string("nickName", "name", "userName") ?? json?.string("userName", "username", "name"),
             channel: sys
         )
-        self.token = token
         return sessionResult
     }
 
