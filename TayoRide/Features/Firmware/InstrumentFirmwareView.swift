@@ -22,6 +22,10 @@ struct InstrumentFirmwareView: View {
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
 
+    private var cacheKey: String {
+        "instrument.machinetype.\(vehicle?.pkeCode ?? "default")"
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
@@ -42,6 +46,7 @@ struct InstrumentFirmwareView: View {
         .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("仪表固件")
         .navigationBarTitleDisplayMode(.inline)
+        .task { await restoreCached() }
         .sheet(isPresented: $showScanner) {
             QRScannerView { code in
                 showScanner = false
@@ -49,6 +54,16 @@ struct InstrumentFirmwareView: View {
                 applyQR(code)
             }
         }
+    }
+
+    /// 扫过一次后记住机型，下次直接显示，不用重复扫码。
+    private func restoreCached() async {
+        guard machineType.isEmpty,
+              let cached = UserDefaults.standard.string(forKey: cacheKey),
+              !cached.isEmpty else { return }
+        machineType = cached
+        currentVersion = cached.split(separator: "_").last.map(String.init) ?? ""
+        await load()
     }
 
     private var scanCard: some View {
@@ -154,6 +169,7 @@ struct InstrumentFirmwareView: View {
         }
         machineType = type
         currentVersion = type.split(separator: "_").last.map(String.init) ?? ""
+        UserDefaults.standard.set(type, forKey: cacheKey)
         errorText = nil
         Task { await load() }
     }

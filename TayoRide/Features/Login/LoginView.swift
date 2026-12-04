@@ -22,6 +22,11 @@ struct LoginView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.Palette.background.ignoresSafeArea())
+        .task {
+            if account.isEmpty, let credentials = env.session.credentials {
+                account = credentials.account
+            }
+        }
     }
 
     private var header: some View {
@@ -122,9 +127,16 @@ struct LoginView: View {
         errorText = nil
         defer { isSubmitting = false }
         do {
-            _ = try await env.api.login(account: account, password: password)
-            try await env.api.loadVehicles()
-            env.syncBLECredentials()
+            let session = try await env.api.login(account: account, password: password)
+            do {
+                try await env.api.loadVehicles()
+                env.syncBLECredentials()
+            } catch {
+                if session.hasVehicleScope {
+                    throw error
+                }
+                errorText = "登录成功，但当前账号只拿到消息权限（车辆接口返回：\(error.localizedDescription)）。已保留登录，可先查看消息中心。"
+            }
         } catch {
             errorText = error.localizedDescription
         }

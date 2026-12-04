@@ -50,12 +50,21 @@ public final class APIService: ObservableObject {
 
     public var isLoggedIn: Bool { client.token != nil }
 
+    public var currentToken: String? { client.token }
+
     // MARK: - 登录
 
     public func login(account: String, password: String) async throws -> LoginSession {
         let result = try await client.login(account: account, password: password)
         session.save(result)
+        session.saveCredentials(account: account, password: password)
         return result
+    }
+
+    /// token 失效时用已保存的账号密码自动重登。
+    public func autoLoginIfPossible() async throws -> LoginSession? {
+        guard let credentials = session.credentials else { return nil }
+        return try await login(account: credentials.account, password: credentials.password)
     }
 
     public func restoreToken(_ token: String) {
@@ -296,6 +305,13 @@ public final class APIService: ObservableObject {
                 "endTime": formatter.string(from: end)
             ]
         )
+        // 轨迹点可能上万，解析与里程计算放到后台，避免阻塞主线程。
+        return await Task.detached(priority: .userInitiated) {
+            Self.buildTracks(json)
+        }.value
+    }
+
+    nonisolated static func buildTracks(_ json: JSONObject) -> [RideTrack] {
         let points = json.array("data", "list", "rows").compactMap(Self.mapTrackPoint)
         guard points.count >= 2 else { return [] }
 

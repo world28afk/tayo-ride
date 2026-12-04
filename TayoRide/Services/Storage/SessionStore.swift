@@ -61,6 +61,8 @@ public final class SessionStore: ObservableObject {
         static let user = "session.user"
         static let channel = "session.channel"
         static let currentVehicle = "session.currentVehicle"
+        static let account = "login.account"
+        static let password = "login.password"
     }
 
     private let localStore = LocalVehicleStore()
@@ -115,6 +117,19 @@ public final class SessionStore: ObservableObject {
         if let channel = session.channel { Keychain.set(channel, for: Keys.channel) }
     }
 
+    /// 记住账号密码，用于 token 过期后自动重登。
+    public func saveCredentials(account: String, password: String) {
+        Keychain.set(account, for: Keys.account)
+        Keychain.set(password, for: Keys.password)
+    }
+
+    public var credentials: (account: String, password: String)? {
+        guard let account = Keychain.get(Keys.account),
+              let password = Keychain.get(Keys.password),
+              !account.isEmpty, !password.isEmpty else { return nil }
+        return (account, password)
+    }
+
     public func update(vehicles: [Vehicle]) {
         self.vehicles = vehicles
         if currentVehicleID == nil {
@@ -130,5 +145,7 @@ public final class SessionStore: ObservableObject {
         Keychain.remove(Keys.refresh)
         Keychain.remove(Keys.user)
         Keychain.remove(Keys.channel)
+        Keychain.remove(Keys.account)
+        Keychain.remove(Keys.password)
     }
 }

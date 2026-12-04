@@ -15,6 +15,8 @@ struct TrackHistoryView: View {
     @State private var position: MapCameraPosition = .automatic
     /// 预先降采样好的折线，避免每次 body 重新计算上千个点。
     @State private var routeCoords: [CLLocationCoordinate2D] = []
+    /// 按天缓存，切换时间段时不重复请求。
+    @State private var cache: [Int: [DaySegment]] = [:]
 
     struct DaySegment: Identifiable, Equatable, Sendable {
         let id: String
@@ -33,7 +35,7 @@ struct TrackHistoryView: View {
     private var shownPoints: [CLLocationCoordinate2D] { routeCoords }
 
     /// 轨迹点可能上千个，绘制前降采样，避免地图卡顿。
-    static func sampled(_ coords: [CLLocationCoordinate2D], limit: Int = 120) -> [CLLocationCoordinate2D] {
+    static func sampled(_ coords: [CLLocationCoordinate2D], limit: Int = 80) -> [CLLocationCoordinate2D] {
         guard coords.count > limit, limit > 1 else { return coords }
         let step = Double(coords.count - 1) / Double(limit - 1)
         return (0..<limit).map { coords[Int((Double($0) * step).rounded())] }
@@ -141,15 +143,29 @@ struct TrackHistoryView: View {
     }
 
     private func focus(_ segment: DaySegment) {
-        guard let first = segment.points.first else { return }
-        position = .region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: first.coordinate.latitude, longitude: first.coordinate.longitude),
-            span: MKCoordinateSpan(latitudeDelta: 0.03, longitudeDelta: 0.03)
-        ))
+        let points = Self.sampled(segment.points.map {
+            CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
+        })
+        guard !points.isEmpty else { return }
+        let lats = points.map(\.latitude)
+        let lons = points.map(\.longitude)
+        let center = CLLocationCoordinate2D(
+            latitude: (lats.min()! + lats.max()!) / 2,
+            longitude: (lons.min()! + lons.max()!) / 2
+        )
+        let span = MKCoordinateSpan(
+            latitudeDelta: max(0.008, (lats.max()! - lats.min()!) * 1.5),
+            longitudeDelta: max(0.008, (lons.max()! - lons.min()!) * 1.5)
+        )
+        position = .region(MKCoordinateRegion(center: center, span: span))
     }
 
     private func load() async {
         guard let vehicle = env.session.currentVehicle else { return }
+        if let cached = cache[days], !cached.isEmpty {
+            apply(cached)
+            return
+        }
         isLoading = true
         errorText = nil
         defer { isLoading = false }
@@ -161,17 +177,19 @@ struct TrackHistoryView: View {
             let grouped = await Task.detached(priority: .userInitiated) {
                 Self.group(all)
             }.value
-            segments = grouped
-            selected = grouped.first
-            updateRoute(grouped.first?.points ?? [])
-            if let first = routeCoords.first {
-                position = .region(MKCoordinateRegion(
-                    center: first,
-                    span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
-                ))
-            }
+            cache[days] = grouped
+            apply(grouped)
         } catch {
             errorText = error.localizedDescription
+        }
+    }
+
+    private func apply(_ grouped: [DaySegment]) {
+        segments = grouped
+        selected = grouped.first
+        updateRoute(grouped.first?.points ?? [])
+        if let first = grouped.first {
+            focus(first)
         }
     }
 

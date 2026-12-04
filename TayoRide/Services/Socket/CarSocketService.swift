@@ -1,0 +1,339 @@
+import Foundation
+import Combine
+import Network
+import TayoCore
+
+/// 4G 远控 socket。
+///
+/// 原 App `ClientSocket` 连接 `www.sharpon.com:4510`：
+/// 1. TCP 建立后发登录帧（`*UL,...#`），整帧 RSA/PKCS#1 加密成 256 字节；
+/// 2. 服务端回明文，`#` 结尾；
+/// 3. 指令（`*ULoc,` / `*UClear,` / `*UChase,`）同样整帧 RSA 后写入；
+/// 4. 回包 `*AM,<action>,1#` 表示成功，`*AM,1,1#` 上锁、`*AM,2,1#` 解锁。
+@MainActor
+final class CarSocketService: ObservableObject {
+
+    enum State: Equatable {
+        case idle
+        case connecting
+        case ready
+        case failed(String)
+
+        var text: String {
+            switch self {
+            case .idle: return "未连接"
+            case .connecting: return "连接中"
+            case .ready: return "已连接 4G"
+            case .failed(let message): return "连接失败：\(message)"
+            }
+        }
+    }
+
+    enum SocketError: LocalizedError {
+        case notReady
+        case loginFailed
+        case timeout
+        case noVehicle
+        case sendFailed(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .notReady: return "4G 通道未连接"
+            case .loginFailed: return "4G 登录失败"
+            case .timeout: return "车辆未响应，请确认车辆在线"
+            case .noVehicle: return "未选择车辆"
+            case .sendFailed(let message): return message
+            }
+        }
+    }
+
+    @Published private(set) var state: State = .idle
+    @Published private(set) var lastMessage: String?
+    @Published private(set) var remoteLocked: Bool?
+
+    private let host = "www.sharpon.com"
+    private let port: UInt16 = 4510
+    private let queue = DispatchQueue(label: "com.tayo.ride.carsocket")
+
+    private var connection: NWConnection?
+    private var buffer = Data()
+    private var loginWaiters: [CheckedContinuation<Void, Error>] = []
+    private var commandWaiter: (action: Int, continuation: CheckedContinuation<String, Error>)?
+    private var loginContext: (userCode: String, uuid: String, mcuid: String, appVersion: String)?
+    private var isLoggingIn = false
+
+    var isReady: Bool { state == .ready }
+
+    // MARK: - 连接
+
+    func connectIfNeeded(
+        userCode: String,
+        uuid: String,
+        mcuid: String,
+        appVersion: String
+    ) async throws {
+        loginContext = (userCode, uuid, mcuid, appVersion)
+        if state == .ready { return }
+        if case .connecting = state {
+            try await waitForLogin()
+            return
+        }
+        try await open()
+    }
+
+    private func open() async throws {
+        disconnect()
+        state = .connecting
+        buffer.removeAll()
+        let connection = NWConnection(
+            host: NWEndpoint.Host(host),
+            port: NWEndpoint.Port(rawValue: port) ?? 4510,
+            using: .tcp
+        )
+        self.connection = connection
+        connection.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in
+                self?.handle(state: state)
+            }
+        }
+        connection.start(queue: queue)
+        try await waitForLogin()
+    }
+
+    private func handle(state: NWConnection.State) {
+        switch state {
+        case .ready:
+            sendLogin()
+        case .failed(let error):
+            self.state = .failed(error.localizedDescription)
+            failWaiters(SocketError.sendFailed(error.localizedDescription))
+        case .cancelled:
+            if self.state != .failed("") { self.state = .idle }
+        default:
+            break
+        }
+    }
+
+    private func sendLogin() {
+        guard let context = loginContext, !isLoggingIn else { return }
+        isLoggingIn = true
+        do {
+            let frame = try CarSocketFrames.login(
+                userCode: context.userCode,
+                uuid: context.uuid,
+                mcuid: context.mcuid,
+                appVersion: context.appVersion
+            )
+            try write(frame)
+        } catch {
+            state = .failed(error.localizedDescription)
+            failWaiters(error)
+        }
+    }
+
+    private func waitForLogin() async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            loginWaiters.append(continuation)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                if !self.loginWaiters.isEmpty {
+                    self.state = .failed("登录超时")
+                    self.resumeLoginWaiters(throwing: SocketError.loginFailed)
+                }
+            }
+        }
+    }
+
+    private func resumeLoginWaiters(throwing error: Error? = nil) {
+        let waiters = loginWaiters
+        loginWaiters.removeAll()
+        for waiter in waiters {
+            if let error {
+                waiter.resume(throwing: error)
+            } else {
+                waiter.resume()
+            }
+        }
+    }
+
+    // MARK: - 指令
+
+    /// 发送一条指令并等待对应 `*AM` 回包。
+    func send(
+        mark: String,
+        action: Int,
+        userCode: String,
+        pkeCode: String,
+        mcuid: String,
+        timeout: TimeInterval = 10
+    ) async throws -> String {
+        guard state == .ready else { throw SocketError.notReady }
+        let frame = try CarSocketFrames.command(
+            mark: mark,
+            userCode: userCode,
+            pkeCode: pkeCode,
+            mcuid: mcuid
+        )
+        let message = try await withCheckedThrowingContinuation { continuation in
+            commandWaiter = (action, continuation)
+            do {
+                try write(frame)
+            } catch {
+                commandWaiter = nil
+                continuation.resume(throwing: error)
+                return
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                if let waiter = self.commandWaiter, waiter.action == action {
+                    self.commandWaiter = nil
+                    waiter.continuation.resume(throwing: SocketError.timeout)
+                }
+            }
+        }
+        if let locked = CarSocketFrames.lockState(from: message) {
+            remoteLocked = locked
+        }
+        return message
+    }
+
+    /// 远程上锁。
+    func lock(userCode: String, pkeCode: String, mcuid: String) async throws {
+        _ = try await send(
+            mark: "*ULoc,",
+            action: 1,
+            userCode: userCode,
+            pkeCode: pkeCode,
+            mcuid: mcuid
+        )
+        remoteLocked = true
+    }
+
+    /// 远程解锁。
+    func unlock(userCode: String, pkeCode: String, mcuid: String) async throws {
+        _ = try await send(
+            mark: "*UClear,",
+            action: 2,
+            userCode: userCode,
+            pkeCode: pkeCode,
+            mcuid: mcuid
+        )
+        remoteLocked = false
+    }
+
+    /// 远程寻车。
+    func chase(userCode: String, pkeCode: String, mcuid: String) async throws {
+        _ = try await send(
+            mark: "*UChase,",
+            action: 5,
+            userCode: userCode,
+            pkeCode: pkeCode,
+            mcuid: mcuid
+        )
+    }
+
+    /// 刷新车辆状态（服务端会回推状态帧）。
+    func refresh(userCode: String, pkeCode: String, mcuid: String) async throws {
+        _ = try await send(
+            mark: "*RE,",
+            action: 0,
+            userCode: userCode,
+            pkeCode: pkeCode,
+            mcuid: mcuid
+        )
+    }
+
+    func disconnect() {
+        connection?.cancel()
+        connection = nil
+        state = .idle
+        isLoggingIn = false
+        buffer.removeAll()
+        failWaiters(SocketError.notReady)
+    }
+
+    // MARK: - 收发
+
+    private func write(_ frame: String) throws {
+        guard let connection else { throw SocketError.notReady }
+        let plain = Data(frame.utf8)
+        let cipher = try RSACipher.encrypt(plain)
+        connection.send(content: cipher, completion: .contentProcessed { [weak self] error in
+            if let error {
+                Task { @MainActor in
+                    self?.state = .failed(error.localizedDescription)
+                    self?.failWaiters(SocketError.sendFailed(error.localizedDescription))
+                }
+            }
+        })
+        read()
+    }
+
+    private func read() {
+        guard let connection else { return }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, isComplete, error in
+            Task { @MainActor in
+                guard let self else { return }
+                if let data, !data.isEmpty {
+                    self.consume(data)
+                }
+                if let error {
+                    self.state = .failed(error.localizedDescription)
+                    self.failWaiters(SocketError.sendFailed(error.localizedDescription))
+                    return
+                }
+                if !isComplete {
+                    self.read()
+                }
+            }
+        }
+    }
+
+    private func consume(_ data: Data) {
+        buffer.append(data)
+        while let range = buffer.range(of: Data("#".utf8)) {
+            let chunk = buffer.subdata(in: buffer.startIndex..<range.lowerBound)
+            buffer.removeSubrange(buffer.startIndex...range.lowerBound)
+            guard let text = String(data: chunk, encoding: .utf8), !text.isEmpty else { continue }
+            handle(message: text)
+        }
+        if buffer.count > 64 * 1024 { buffer.removeAll() }
+    }
+
+    private func handle(message: String) {
+        lastMessage = message
+        if isLoggingIn {
+            isLoggingIn = false
+            if message.contains("FAIL") {
+                state = .failed("登录被拒绝")
+                resumeLoginWaiters(throwing: SocketError.loginFailed)
+                return
+            }
+            state = .ready
+            resumeLoginWaiters()
+            return
+        }
+        if let locked = CarSocketFrames.lockState(from: message) {
+            remoteLocked = locked
+        }
+        if let waiter = commandWaiter {
+            if CarSocketFrames.succeeded(message, action: waiter.action)
+                || message.contains("FAIL") {
+                commandWaiter = nil
+                if message.contains("FAIL") {
+                    waiter.continuation.resume(throwing: SocketError.sendFailed("指令失败"))
+                } else {
+                    waiter.continuation.resume(returning: message)
+                }
+            }
+        }
+    }
+
+    private func failWaiters(_ error: Error) {
+        resumeLoginWaiters(throwing: error)
+        if let waiter = commandWaiter {
+            commandWaiter = nil
+            waiter.continuation.resume(throwing: error)
+        }
+    }
+}

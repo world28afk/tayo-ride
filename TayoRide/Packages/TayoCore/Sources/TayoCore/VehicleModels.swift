@@ -65,6 +65,9 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
     public static func from(_ json: JSONObject) -> Vehicle? {
         guard let pkeCode = json.string("pkeCode", "PKECode", "pkecode", "PkeCode") else { return nil }
         let id = json.string("carID", "carId", "id") ?? pkeCode
+        let keyList = json.array("gxPKEFactoryEntryUKeyList")
+        let activeKeys = keyList.filter { $0.bool("isTrue") ?? true }.count
+        let declaredKeys = json.int("newKeysCount") ?? 0
         return Vehicle(
             id: id,
             pkeCode: pkeCode,
@@ -80,7 +83,7 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
             serviceValidUntil: json.string("serviceValidTime", "validTime").flatMap(ISO8601.date(from:)),
             imageName: json.string("indexImg", "smallImg"),
             topViewImageName: json.string("indexTopViewImg"),
-            keysCount: json.int("newKeysCount") ?? 1,
+            keysCount: activeKeys > 0 ? activeKeys : declaredKeys,
             userCode: json.string("userCode", "userID", "userid")
         )
     }
@@ -112,6 +115,16 @@ public struct VehicleTelemetry: Equatable, Sendable {
 
     public init() {}
 
+    /// 云端 `lock` 的语义是 **0 = 关锁（已上锁），1 = 开锁（已解锁）**。
+    /// 官方 `observeValueForKeyPath` 里 `*AM,1,1#` 上锁成功会 `setLock:0`。
+    public static func lockState(from json: JSONObject) -> Bool? {
+        if let raw = json["lock"] {
+            if raw is Bool { return json.bool("lock") }
+            if let value = json.int("lock") { return value == 0 }
+        }
+        return json.bool("lock")
+    }
+
     public static func from(_ json: JSONObject) -> VehicleTelemetry {
         var t = VehicleTelemetry()
         t.fuelPercent = json.double("oil", "fuel", "oilPercent")
@@ -125,7 +138,7 @@ public struct VehicleTelemetry: Equatable, Sendable {
         t.averageSpeed = json.double("speedAverage")
         t.averageFuel = json.double("oilAuse")
         t.maintenanceMileage = json.double("maintenanceMileage")
-        t.isLocked = json.bool("lock")
+        t.isLocked = Self.lockState(from: json)
         t.isPowerOn = json.bool("istate", "iState")
         t.satelliteCount = json.int("satelliteNum")
         t.gsmSignal = json.int("gSMRSSI", "gsmrssi")
@@ -205,6 +218,8 @@ public struct VehicleMenuFlags: Equatable, Sendable {
     public var preInstalledRecorder = false
     public var otaGuideBook: URL?
     public var otaVideo: URL?
+    /// 仪表升级注意事项（云端 `instrumentInformation`）。
+    public var instrumentInformation: String?
 
     public init() {}
 
@@ -223,6 +238,7 @@ public struct VehicleMenuFlags: Equatable, Sendable {
         f.preInstalledRecorder = json.bool("preInstalledRecorder") ?? false
         f.otaGuideBook = json.string("otaGuideBook").flatMap(URL.init(string:))
         f.otaVideo = json.string("otaVideo").flatMap(URL.init(string:))
+        f.instrumentInformation = json.string("instrumentInformation")
         return f
     }
 }

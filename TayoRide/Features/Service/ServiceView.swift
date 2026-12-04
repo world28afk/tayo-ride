@@ -120,7 +120,7 @@ struct ServiceView: View {
 
     private var maintenanceText: String {
         guard let mileage = model.snapshot.telemetry.maintenanceMileage else { return "按里程提醒" }
-        return "下次保养 \(String(format: "%.0f", mileage)) km"
+        return "剩余保养 \(String(format: "%.0f", mileage)) km"
     }
 
     private var rideSection: some View {
@@ -153,13 +153,16 @@ struct ServiceView: View {
     private var helpSection: some View {
         VStack(spacing: Theme.Spacing.sm) {
             SectionHeader("帮助与支持")
-            row("使用手册", "连接、刷写与常见问题", "book")
-            if let url = model.menu.otaGuideBook {
-                Link(destination: url) {
-                    row("OTA 升级指南", "官方 PDF", "doc.text")
-                }
-                .buttonStyle(.plain)
+            NavigationLink { ManualView().environmentObject(env) } label: {
+                row("使用手册", "连接、刷写与常见问题", "book")
             }
+            .buttonStyle(.plain)
+
+            NavigationLink { OTAGuideView().environmentObject(env) } label: {
+                row("OTA 升级指导", "应用内查看 PDF 与视频", "doc.text")
+            }
+            .buttonStyle(.plain)
+
             NavigationLink { ServiceStoresView().environmentObject(env) } label: {
                 row("服务网点", "按当前位置查找最近门店", "building.2")
             }

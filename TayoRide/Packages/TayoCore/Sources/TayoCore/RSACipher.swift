@@ -1,0 +1,76 @@
+import Foundation
+import Security
+
+/// 4G 远控 socket 的 RSA 加密。
+///
+/// 原 App `DYEncryptor` 使用内置公钥做 `SecKeyEncrypt(..., kSecPaddingPKCS1, ...)`，
+/// 输出固定 256 字节，直接写入 TCP。公钥是 SubjectPublicKeyInfo（SPKI）格式，
+/// `SecKeyCreateWithData` 需要 PKCS#1，因此先去掉 SPKI 头。
+public enum RSACipher {
+
+    public enum CipherError: Error {
+        case invalidKey
+        case encryptFailed
+        case tooLong
+    }
+
+    /// 从 IPA 提取的公钥（base64 SPKI）。
+    public static let publicKeyBase64 = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo2zM2o92+nnaCrBpst+uscIpU9n6eiBIFu6131I+rCu6edcBptmKUCtXL8yKtVDKRgbawO4F7E03YFy6+IbKxpZrtZueptSSxwxqFUD5065BDjxqu7m+jbUvgljsCjeqE6jg17vmdNy2HOi8mfLzH+ERnlHJCgw/hnfys9jYeae75BpwQzFFBqr/VXQ4VNjokjpPLDxQOWWaXsJ2nY/v2U6FsD1d1zikyzajon+E68gisjP4nNhSjE2c99J3bpN43EVK/9anvLat1yGfhipCalqf6EuF0j0fM73vHC29KzotFIGYQlGYfO60mEYJUPFOA+vXUiOdBirD20s6kj+f/hnfys9j1FKTi5cwIDAQAB"
+
+    /// PKCS#1 最大明文长度：blockSize - 11（2048 位 = 245）。
+    public static let maxPlaintext = 245
+
+    private static var cachedKey: SecKey?
+
+    public static func publicKey() throws -> SecKey {
+        if let cachedKey { return cachedKey }
+        guard let der = Data(base64Encoded: publicKeyBase64) else {
+            throw CipherError.invalidKey
+        }
+        let pkcs1 = stripSPKI(der)
+        let attributes: [CFString: Any] = [
+            kSecAttrKeyType: kSecAttrKeyTypeRSA,
+            kSecAttrKeyClass: kSecAttrKeyClassPublic
+        ]
+        var error: Unmanaged<CFError>?
+        guard let key = SecKeyCreateWithData(
+            pkcs1 as CFData,
+            attributes as CFDictionary,
+            &error
+        ) else {
+            throw CipherError.invalidKey
+        }
+        cachedKey = key
+        return key
+    }
+
+    public static func encrypt(_ plaintext: Data) throws -> Data {
+        guard plaintext.count <= maxPlaintext else { throw CipherError.tooLong }
+        let key = try publicKey()
+        var error: Unmanaged<CFError>?
+        guard let cipher = SecKeyCreateEncryptedData(
+            key,
+            .rsaEncryptionPKCS1,
+            plaintext as CFData,
+            &error
+        ) else {
+            throw CipherError.encryptFailed
+        }
+        return cipher as Data
+    }
+
+    /// 去掉 SPKI 的 AlgorithmIdentifier，保留 PKCS#1 RSAPublicKey。
+    ///
+    /// SPKI 头固定 24 字节：`30 82 01 22 30 0d 06 09 2a 86 48 86 f7 0d 01 01 01 05 00 03 82 01 0f 00`
+    static func stripSPKI(_ der: Data) -> Data {
+        let header: [UInt8] = [
+            0x30, 0x82, 0x01, 0x22, 0x30, 0x0d, 0x06, 0x09,
+            0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+            0x01, 0x05, 0x00, 0x03, 0x82, 0x01, 0x0f, 0x00
+        ]
+        guard der.count > header.count, Array(der.prefix(header.count)) == header else {
+            return der
+        }
+        return der.subdata(in: header.count..<der.count)
+    }
+}

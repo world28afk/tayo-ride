@@ -121,7 +121,10 @@ public struct LoginSession: Codable, Equatable, Sendable {
     }
 
     /// 是否拿到了 App 通道令牌（决定能否访问车辆接口）。
-    public var hasVehicleScope: Bool { channel == "209" }
+    public var hasVehicleScope: Bool {
+        if channel == "209" { return true }
+        return JWT.hasVehicleScope(accessToken)
+    }
 }
 
 public enum APIError: Error, LocalizedError {
@@ -193,25 +196,52 @@ public final class APIClient {
     // MARK: - 登录
 
     public func login(account: String, password: String) async throws -> LoginSession {
-        // 先试 App 通道（sys=209，MD5 口令 + 设备签名），失败再退回 Web 通道（sys=212，明文口令）。
+        // 官方 App 登录走 mPaaS RPC（sys=209），普通 HTTP 会被网关拒绝；
+        // Web 通道（sys=212）只给 message 权限。这里枚举通道，优先拿车辆权限。
+        var best: LoginSession?
         var lastError: Error?
-        for channel in LoginChannel.allCases {
-            do {
-                return try await performLogin(account: account, password: password, channel: channel)
-            } catch {
-                lastError = error
+        let systems = ["209", "212", "210", "211", "213", "208", "214", "215", "216", "217", "218", "200", "201"]
+        for sys in systems {
+            let forms: [LoginCredential] = sys == "209" ? [.md5, .plain] : [.plain, .md5]
+            for form in forms {
+                do {
+                    let session = try await performLogin(account: account, password: password, sys: sys, credential: form)
+                    if session.hasVehicleScope {
+                        self.token = session.accessToken
+                        return session
+                    }
+                    if best == nil { best = session }
+                    break
+                } catch APIError.server(let message) {
+                    lastError = APIError.server(message)
+                    // 账号/密码错误时停止，避免继续撞库触发风控。
+                    if message.contains("密码") || message.contains("账号") || message.contains("用户不存在") {
+                        throw APIError.server(message)
+                    }
+                } catch {
+                    lastError = error
+                }
             }
+        }
+        if let best {
+            self.token = best.accessToken
+            return best
         }
         throw lastError ?? APIError.server("登录失败")
     }
 
-    /// 登录通道。App 通道能拿到车辆权限，Web 通道只拿到消息权限。
-    public enum LoginChannel: String, CaseIterable, Sendable {
-        case app = "209"
-        case web = "212"
+    /// 登录凭据形式。
+    public enum LoginCredential: String, Sendable {
+        case plain
+        case md5
     }
 
-    private func performLogin(account: String, password: String, channel: LoginChannel) async throws -> LoginSession {
+    private func performLogin(
+        account: String,
+        password: String,
+        sys: String,
+        credential: LoginCredential
+    ) async throws -> LoginSession {
         var request = URLRequest(url: url(for: APIEndpoint.token))
         request.httpMethod = "POST"
         request.timeoutInterval = configuration.timeout
@@ -224,14 +254,15 @@ public final class APIClient {
             "usercode": account,
             "brand": configuration.brand,
             "lang": configuration.language,
-            "sys": channel.rawValue
+            "sys": sys
         ]
-        switch channel {
-        case .app:
+        switch credential {
+        case .plain:
+            form["credential"] = password
+            if sys == "209" { form["deviceSign"] = deviceSign() }
+        case .md5:
             form["credential"] = MD5.hex(password)
             form["deviceSign"] = deviceSign()
-        case .web:
-            form["credential"] = password
         }
         request.httpBody = Self.formEncode(form).data(using: .utf8)
 
@@ -252,7 +283,7 @@ public final class APIClient {
             tokenType: json?.string("token_type", "tokenType"),
             userId: userObject?.string("code", "userId", "user_id") ?? json?.string("userId", "user_id"),
             userName: userObject?.string("nickName", "name", "userName") ?? json?.string("userName", "username", "name"),
-            channel: channel.rawValue
+            channel: sys
         )
         self.token = token
         return sessionResult

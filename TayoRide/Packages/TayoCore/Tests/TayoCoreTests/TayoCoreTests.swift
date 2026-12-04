@@ -219,3 +219,60 @@ final class FirmwareDisplayNameTests: XCTestCase {
         XCTAssertEqual(group.displayName, "PKE \u{76D2}\u{5B50}\u{56FA}\u{4EF6}")
     }
 }
+
+final class JWTTests: XCTestCase {
+
+    func testScopesAndVehicleScope() {
+        let payload = #"{"scope":["message.read","message.write"],"exp":4102444800}"#
+        let body = Data(payload.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let token = "header.\(body).signature"
+        XCTAssertEqual(JWT.scopes(token), ["message.read", "message.write"])
+        XCTAssertFalse(JWT.hasVehicleScope(token))
+    }
+
+    func testVehicleScope() {
+        let payload = #"{"scope":["pke.read","pke.write"]}"#
+        let body = Data(payload.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        XCTAssertTrue(JWT.hasVehicleScope("header.\(body).signature"))
+    }
+}
+
+final class CarSocketFrameTests: XCTestCase {
+
+    func testCommandFrameShape() throws {
+        let frame = try CarSocketFrames.command(
+            mark: "*ULoc,",
+            userCode: "Z1",
+            pkeCode: "PKE1",
+            mcuid: "B9FD892D9A5D95493AE84CB0E81E9AB1",
+            random: "A1B2C3D4",
+            date: Date(timeIntervalSince1970: 0)
+        )
+        XCTAssertTrue(frame.hasPrefix("*ULoc,Z1,PKE1,A1B2C3D4,"))
+        // enc3 是 32 字节的十六进制
+        let parts = frame.split(separator: ",")
+        XCTAssertEqual(parts.last?.count, 64)
+    }
+
+    func testLockStateMapping() {
+        XCTAssertEqual(CarSocketFrames.lockState(from: "*AM,1,1#"), true)
+        XCTAssertEqual(CarSocketFrames.lockState(from: "*AM,2,1#"), false)
+        XCTAssertNil(CarSocketFrames.lockState(from: "*AM,1,0#"))
+    }
+}
+
+final class LockStateTests: XCTestCase {
+
+    func testCloudLockZeroMeansLocked() {
+        let json = JSONObject(any: ["lock": 0])!
+        XCTAssertEqual(VehicleTelemetry.lockState(from: json), true)
+        let unlocked = JSONObject(any: ["lock": 1])!
+        XCTAssertEqual(VehicleTelemetry.lockState(from: unlocked), false)
+    }
+}

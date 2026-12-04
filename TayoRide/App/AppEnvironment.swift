@@ -18,6 +18,7 @@ public final class AppEnvironment: ObservableObject {
     public let flasher: DashboardFlasher
     public let wifiOTA: WiFiOTAClient
     public let navigation: NavigationSession
+    public let carSocket: CarSocketService
 
     @Published public var isBootstrapping = false
     @Published public var toast: String?
@@ -41,6 +42,7 @@ public final class AppEnvironment: ObservableObject {
         self.flasher = DashboardFlasher(ble: ble)
         self.wifiOTA = WiFiOTAClient()
         self.navigation = NavigationSession()
+        self.carSocket = CarSocketService()
 
         if let token = session.session?.accessToken {
             api.restoreToken(token)
@@ -65,6 +67,15 @@ public final class AppEnvironment: ObservableObject {
 
     /// 冷启动：恢复登录态 → 拉车辆列表。
     public func bootstrap() async {
+        // token 过期或没有登录时，用保存的账号密码自动重登。
+        let expired = api.currentToken.flatMap(JWT.expiresAt).map { $0 < Date() } ?? false
+        if !session.isLoggedIn || expired {
+            if (try? await api.autoLoginIfPossible()) != nil {
+                // 自动登录成功
+            } else if !session.isLoggedIn {
+                return
+            }
+        }
         guard session.isLoggedIn else { return }
         isBootstrapping = true
         defer { isBootstrapping = false }
@@ -79,6 +90,28 @@ public final class AppEnvironment: ObservableObject {
     public func syncBLECredentials() {
         guard let vehicle = session.currentVehicle else { return }
         ble.pkeCode = vehicle.pkeCode
+    }
+
+    /// 准备 4G 远控通道，返回 (userCode, pkeCode, mcuid)。
+    public func prepareSocket() async throws -> (userCode: String, pkeCode: String, mcuid: String) {
+        guard let vehicle = session.currentVehicle else {
+            throw CarSocketService.SocketError.noVehicle
+        }
+        guard let mcuid = vehicle.mcuid, !mcuid.isEmpty else {
+            throw CarSocketService.SocketError.noVehicle
+        }
+        var userCode = vehicle.userCode ?? ""
+        if userCode.isEmpty,
+           let json = try? await api.loadUserCenter() {
+            userCode = json.object("data")?.object("myCarData")?.string("userCode", "userID") ?? ""
+        }
+        try await carSocket.connectIfNeeded(
+            userCode: userCode,
+            uuid: DeviceIdentity.deviceId,
+            mcuid: mcuid,
+            appVersion: DeviceIdentity.appVersion
+        )
+        return (userCode, vehicle.pkeCode, mcuid)
     }
 
     public func connect(to device: DiscoveredBike) {
@@ -100,6 +133,7 @@ public final class AppEnvironment: ObservableObject {
             fuel.objectWillChange,
             ble.objectWillChange,
             navigation.objectWillChange,
+            carSocket.objectWillChange,
             flasher.objectWillChange,
             wifiOTA.objectWillChange,
             downloader.objectWillChange

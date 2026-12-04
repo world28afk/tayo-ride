@@ -3,42 +3,50 @@ import TayoCore
 
 /// 车辆设置。
 ///
-/// 官方 `DYPkeSettingController` 通过 BLE 直写原始 AT 指令：
-/// - `AT+READ_PARAM`：返回 `参数个数,参数1,...,参数7`
-/// - `AT+SET_PARAM=<个数>,<参数1>,...,<参数n>`
-/// - `AT+SET_RGB=r,g,b,mode`：氛围灯
-/// - `AT+RESET`：复位
+/// 参数格式逆向自官方 `DYPkeSettingController` + Android 端的解析正则：
+/// `(?:AT\+)?READ_PARAM=5,([0-2]),([0-9]{1,2}),([01]),([01]),([01])`
 ///
-/// 参数顺序来自官方设置页的 7 个槽位（ESS / 语言 / 双击坐垫 / 自动断电时间 /
-/// 钥匙检测模式 / 开机动画 / 氛围灯）。不同车型槽位可能不同，所以这里同时保留
-/// 原始指令台，读取到的真实值会原样展示，便于对照官方 App 校准。
+/// 150X 的 5 个参数：
+/// 1. 钥匙检测方式（0 仅开机检测一次 / 1 持续检测，离开锁 ECU 不断电 / 2 持续检测，离开立即断电）
+/// 2. 超时断电时间（1–30 分钟）
+/// 3. ESS 紧急刹车报警（0/1）
+/// 4. 着车双击坐垫键开坐垫（0/1）
+/// 5. 氛围灯功能（0/1）
+///
+/// 写回：`AT+SET_PARAM=<个数>,<参数1>,...,<参数n>`。
 struct VehicleSettingsView: View {
     @EnvironmentObject private var env: AppEnvironment
 
     @State private var command = "AT+READ_PARAM"
     @State private var log: [String] = []
-    @State private var paramCount = 0
-    @State private var values: [String] = []
+    @State private var values: [Int] = []
     @State private var isEditing = false
-    @State private var draft: [String] = []
+    @State private var draft: [Int] = []
     @State private var lastResponse = ""
 
-    private let labels = [
-        "ESS 紧急刹车双闪",
-        "语言",
-        "着车双击坐垫键开坐垫",
-        "钥匙开机无操作自动断电时间",
-        "钥匙检测模式",
-        "开机动画模式",
-        "氛围灯功能开关"
+    private let keyModes = [
+        "仅开机检测一次钥匙",
+        "持续检测，离开锁 ECU 不断电",
+        "持续检测，离开立即断电"
     ]
+
+    private var is150X: Bool {
+        env.session.currentVehicle?.modelName.contains("150") ?? false
+    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
                 statusCard
-                paramsCard
-                presetsCard
+                if is150X {
+                    if values.count >= 5 {
+                        semanticCard
+                    } else {
+                        readCard
+                    }
+                } else {
+                    genericCard
+                }
                 consoleCard
             }
             .padding(.horizontal, Theme.Spacing.md)
@@ -48,10 +56,10 @@ struct VehicleSettingsView: View {
         .navigationTitle("车辆设置")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: env.ble.frameLog.count) { _, _ in parseLatest() }
-        .sheet(isPresented: $isEditing) {
-            editSheet
-        }
+        .sheet(isPresented: $isEditing) { editSheet }
     }
+
+    // MARK: - 状态
 
     private var statusCard: some View {
         Card {
@@ -59,7 +67,7 @@ struct VehicleSettingsView: View {
                 Circle()
                     .fill(env.ble.state.isReady ? Theme.Palette.success : Theme.Palette.warning)
                     .frame(width: 8, height: 8)
-                Text(env.ble.state.isReady ? "车辆已就绪，可读写参数" : "请先在车辆页连接蓝牙")
+                Text(env.ble.state.isReady ? "车辆已就绪，可读写参数" : "请先连接车辆蓝牙")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
                 Spacer()
@@ -74,73 +82,120 @@ struct VehicleSettingsView: View {
         }
     }
 
-    private var paramsCard: some View {
+    private var readCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                SectionHeader("读取车辆参数", subtitle: "AT+READ_PARAM")
+                Text("读取后可在这里直接修改 ESS、坐垫键、钥匙检测等设置。")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                PrimaryButton("读取参数", systemImage: "square.and.arrow.down") {
+                    read()
+                }
+                .disabled(!env.ble.state.isReady)
+            }
+        }
+    }
+
+    // MARK: - 150X 语义化设置
+
+    private var semanticCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                SectionHeader("车辆功能", subtitle: "写回会立即生效")
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("钥匙检测方式")
+                        .font(Theme.Font.body)
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                    Picker("钥匙检测方式", selection: binding(0)) {
+                        ForEach(keyModes.indices, id: \.self) { index in
+                            Text(keyModes[index]).tag(index)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+
+                HStack {
+                    Text("超时断电时间")
+                        .font(Theme.Font.body)
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                    Spacer()
+                    Stepper(value: binding(1), in: 1...30) {
+                        Text("\(values[1]) 分钟")
+                            .font(Theme.Font.mono)
+                            .foregroundStyle(Theme.Palette.accent)
+                    }
+                }
+
+                toggleRow("ESS 紧急刹车报警", index: 2)
+                toggleRow("着车双击坐垫键开坐垫", index: 3)
+                toggleRow("氛围灯功能", index: 4)
+
+                HStack(spacing: Theme.Spacing.sm) {
+                    PrimaryButton("保存设置", systemImage: "checkmark.circle.fill") {
+                        write(values)
+                    }
+                    SecondaryButton("重新读取", systemImage: "arrow.clockwise") {
+                        read()
+                    }
+                }
+            }
+        }
+    }
+
+    private func toggleRow(_ title: String, index: Int) -> some View {
+        Toggle(isOn: Binding(
+            get: { index < values.count && values[index] == 1 },
+            set: { values[index] = $0 ? 1 : 0 }
+        )) {
+            Text(title)
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.Palette.textPrimary)
+        }
+        .tint(Theme.Palette.accent)
+    }
+
+    private func binding(_ index: Int) -> Binding<Int> {
+        Binding(
+            get: { index < values.count ? values[index] : 0 },
+            set: { if index < values.count { values[index] = $0 } }
+        )
+    }
+
+    // MARK: - 通用（非 150X）
+
+    private var genericCard: some View {
         Card {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 SectionHeader("参数", subtitle: values.isEmpty ? "尚未读取" : "共 \(values.count) 项")
-
                 if values.isEmpty {
-                    Text("连接车辆后点击「读取参数」，会向车辆发送 AT+READ_PARAM。")
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Palette.textSecondary)
                     PrimaryButton("读取参数", systemImage: "square.and.arrow.down") {
                         read()
                     }
                     .disabled(!env.ble.state.isReady)
                 } else {
                     ForEach(values.indices, id: \.self) { index in
-                        HStack(alignment: .firstTextBaseline) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(label(index))
-                                    .font(Theme.Font.body)
-                                    .foregroundStyle(Theme.Palette.textPrimary)
-                                Text("参数 \(index + 1)")
-                                    .font(Theme.Font.caption)
-                                    .foregroundStyle(Theme.Palette.textSecondary)
-                            }
+                        HStack {
+                            Text("参数 \(index + 1)")
+                                .font(Theme.Font.body)
+                                .foregroundStyle(Theme.Palette.textSecondary)
                             Spacer()
-                            Text(values[index])
+                            Text("\(values[index])")
                                 .font(Theme.Font.mono)
                                 .foregroundStyle(Theme.Palette.accent)
                         }
-                        .padding(.vertical, 3)
                     }
-
-                    HStack(spacing: Theme.Spacing.sm) {
-                        PrimaryButton("修改并写回", systemImage: "square.and.arrow.up") {
-                            draft = values
-                            isEditing = true
-                        }
-                        SecondaryButton("重新读取", systemImage: "arrow.clockwise") {
-                            read()
-                        }
+                    PrimaryButton("修改并写回", systemImage: "square.and.arrow.up") {
+                        draft = values
+                        isEditing = true
                     }
-                }
-
-                if !lastResponse.isEmpty {
-                    Text("原始返回：\(lastResponse)")
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .textSelection(.enabled)
                 }
             }
         }
     }
 
-    private var presetsCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader("快捷指令", subtitle: "直接写入 BLE")
-                HStack(spacing: Theme.Spacing.sm) {
-                    preset("读取参数", "AT+READ_PARAM")
-                    preset("复位", "AT+RESET")
-                }
-                Text("氛围灯：AT+SET_RGB=255,0,0,1")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
-        }
-    }
+    // MARK: - 指令台
 
     private var consoleCard: some View {
         Card {
@@ -155,17 +210,11 @@ struct VehicleSettingsView: View {
                         .disabled(!env.ble.state.isReady)
                     SecondaryButton("清空日志", systemImage: "trash") { log.removeAll() }
                 }
-                if log.isEmpty {
-                    Text("发送后这里会显示最近的收发记录。")
-                        .font(Theme.Font.caption)
+                if let last = log.last {
+                    Text(last)
+                        .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(Theme.Palette.textSecondary)
-                } else {
-                    ForEach(log.suffix(30).indices, id: \.self) { index in
-                        Text(log.suffix(30)[index])
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                            .textSelection(.enabled)
-                    }
+                        .textSelection(.enabled)
                 }
             }
         }
@@ -176,16 +225,16 @@ struct VehicleSettingsView: View {
             ScrollView {
                 VStack(spacing: Theme.Spacing.md) {
                     ForEach(draft.indices, id: \.self) { index in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(label(index))
+                        HStack {
+                            Text("参数 \(index + 1)")
                                 .font(Theme.Font.caption)
                                 .foregroundStyle(Theme.Palette.textSecondary)
-                            TextField("参数 \(index + 1)", text: Binding(
-                                get: { draft[index] },
-                                set: { draft[index] = $0 }
+                            TextField("值", text: Binding(
+                                get: { "\(draft[index])" },
+                                set: { draft[index] = Int($0) ?? draft[index] }
                             ))
                             .font(.system(.body, design: .monospaced))
-                            .keyboardType(.numbersAndPunctuation)
+                            .keyboardType(.numberPad)
                             .padding(8)
                             .background(Theme.Palette.surfaceSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
                         }
@@ -202,7 +251,7 @@ struct VehicleSettingsView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("写回") {
-                        write()
+                        write(draft)
                         isEditing = false
                     }
                 }
@@ -210,34 +259,17 @@ struct VehicleSettingsView: View {
         }
     }
 
-    private func label(_ index: Int) -> String {
-        index < labels.count ? labels[index] : "参数 \(index + 1)"
-    }
-
-    private func preset(_ title: String, _ value: String) -> some View {
-        Button {
-            command = value
-            send(value)
-        } label: {
-            Text(title)
-                .font(Theme.Font.caption)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Theme.Palette.surfaceSecondary, in: Capsule())
-                .foregroundStyle(Theme.Palette.textPrimary)
-        }
-        .disabled(!env.ble.state.isReady)
-    }
+    // MARK: - 收发
 
     private func read() {
         send("AT+READ_PARAM")
     }
 
-    private func write() {
-        guard !draft.isEmpty else { return }
-        let payload = ([String(draft.count)] + draft).joined(separator: ",")
+    private func write(_ params: [Int]) {
+        guard !params.isEmpty else { return }
+        let payload = ([String(params.count)] + params.map(String.init)).joined(separator: ",")
         send("AT+SET_PARAM=\(payload)")
-        env.toast = "参数已写入"
+        env.toast = "设置已发送"
     }
 
     private func send(_ text: String) {
@@ -251,17 +283,17 @@ struct VehicleSettingsView: View {
         }
     }
 
-    /// 从最近一条 RX 里解析 `个数,值...`。
+    /// 从最近一条 RX 里解析 `READ_PARAM=5,0,30,1,0,1`。
     private func parseLatest() {
-        guard let line = env.ble.frameLog.last(where: { $0.hasPrefix("RX ") }) else { return }
-        lastResponse = String(line.dropFirst(3))
-        let tokens = lastResponse
-            .split(whereSeparator: { $0 == "," || $0 == "#" || $0 == " " || $0 == "\r" || $0 == "\n" })
+        guard let line = env.ble.frameLog.last(where: { $0.contains("READ_PARAM=") }) else { return }
+        lastResponse = line
+        guard let range = line.range(of: "READ_PARAM=") else { return }
+        let body = line[range.upperBound...]
+        let tokens = body
+            .split(whereSeparator: { $0 == "," || $0 == "#" || $0 == "\r" || $0 == "\n" || $0 == " " })
             .map(String.init)
-            .filter { !$0.isEmpty }
         guard let first = tokens.first, let count = Int(first), (1...12).contains(count) else { return }
-        paramCount = count
-        let rest = Array(tokens.dropFirst().prefix(count))
+        let rest = Array(tokens.dropFirst().prefix(count)).compactMap(Int.init)
         if rest.count == count {
             values = rest
         }

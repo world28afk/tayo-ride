@@ -1,36 +1,74 @@
 import SwiftUI
 import TayoCore
 
-/// 骑行数据：里程、速度、油耗统计。
+/// 骑行数据：按时间段统计骑行次数、最高/平均速度、里程，并展示车机累计数据。
 struct RideStatsView: View {
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var model = HomeViewModel()
 
+    @State private var days = 7
+    @State private var stats = PeriodStats()
+    @State private var isLoadingStats = false
+    @State private var statsError: String?
+
     private var telemetry: VehicleTelemetry { model.snapshot.telemetry }
+
+    struct PeriodStats: Equatable, Sendable {
+        var sessions = 0
+        var distanceKm = 0.0
+        var maxSpeed = 0.0
+        var movingMinutes = 0
+        var averageSpeed = 0.0
+    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
+                Picker("时间段", selection: $days) {
+                    Text("今日").tag(1)
+                    Text("近 7 天").tag(7)
+                    Text("近 30 天").tag(30)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: days) { _, _ in Task { await loadStats() } }
+
                 Card {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        SectionHeader("里程")
+                        SectionHeader("本段骑行", subtitle: isLoadingStats ? "统计中…" : "按轨迹计算")
                         HStack {
-                            StatTile("总里程", value: number(telemetry.odometer, 0), unit: "km", systemImage: "gauge.with.dots.needle.bottom.50percent")
+                            StatTile("骑行次数", value: "\(stats.sessions)", unit: "次", systemImage: "flag.checkered")
                             Divider().frame(height: 40)
-                            StatTile("小计里程", value: number(telemetry.tripMileage, 1), unit: "km", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                            StatTile("最高时速", value: stats.maxSpeed > 0 ? String(format: "%.0f", stats.maxSpeed) : "--", unit: "km/h", systemImage: "bolt.fill")
+                            Divider().frame(height: 40)
+                            StatTile("平均速度", value: stats.averageSpeed > 0 ? String(format: "%.0f", stats.averageSpeed) : "--", unit: "km/h", systemImage: "speedometer")
+                        }
+                        HStack {
+                            StatTile("骑行里程", value: String(format: "%.1f", stats.distanceKm), unit: "km", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                            Divider().frame(height: 40)
+                            StatTile("骑行时长", value: "\(stats.movingMinutes / 60)h\(stats.movingMinutes % 60)m", unit: "", systemImage: "clock")
+                        }
+                        if let statsError {
+                            Text(statsError)
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Palette.danger)
                         }
                     }
                 }
 
                 Card {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        SectionHeader("速度")
+                        SectionHeader("累计")
+                        HStack {
+                            StatTile("总里程", value: number(telemetry.odometer, 0), unit: "km", systemImage: "gauge.with.dots.needle.bottom.50percent")
+                            Divider().frame(height: 40)
+                            StatTile("小计里程", value: number(telemetry.tripMileage, 1), unit: "km", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                        }
                         HStack {
                             StatTile("平均速度", value: number(telemetry.averageSpeed, 0), unit: "km/h", systemImage: "speedometer")
                             Divider().frame(height: 40)
-                            StatTile("最高速度", value: number(telemetry.maxSpeed, 0), unit: "km/h", systemImage: "bolt.fill")
+                            StatTile("最高时速", value: number(telemetry.maxSpeed, 0), unit: "km/h", systemImage: "bolt.fill")
                             Divider().frame(height: 40)
-                            StatTile("骑行次数", value: "\(telemetry.rideTimes ?? 0)", unit: "次", systemImage: "flag.checkered")
+                            StatTile("累计时长", value: rideTimeText, unit: "", systemImage: "clock.arrow.circlepath")
                         }
                     }
                 }
@@ -70,8 +108,72 @@ struct RideStatsView: View {
         .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("骑行数据")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.load(api: env.api, session: env.session) }
-        .task { await model.load(api: env.api, session: env.session) }
+        .refreshable {
+            await model.load(api: env.api, session: env.session)
+            await loadStats()
+        }
+        .task {
+            await model.load(api: env.api, session: env.session)
+            await loadStats()
+        }
+    }
+
+    /// `rideTimes` 是累计骑行分钟数（不是次数）。
+    private var rideTimeText: String {
+        guard let minutes = telemetry.rideTimes, minutes > 0 else { return "--" }
+        return "\(minutes / 60)h\(minutes % 60)m"
+    }
+
+    private func loadStats() async {
+        guard let vehicle = env.session.currentVehicle else { return }
+        isLoadingStats = true
+        statsError = nil
+        defer { isLoadingStats = false }
+        do {
+            let tracks = try await env.api.loadTracks(pkeCode: vehicle.pkeCode, days: days)
+            let points = tracks.flatMap(\.points)
+            stats = await Task.detached(priority: .userInitiated) {
+                Self.compute(points)
+            }.value
+        } catch {
+            statsError = error.localizedDescription
+        }
+    }
+
+    /// 按 10 分钟无点切分骑行段，统计次数/里程/速度。
+    static func compute(_ points: [TrackPoint]) -> PeriodStats {
+        let sorted = points.sorted { $0.timestamp < $1.timestamp }
+        guard sorted.count > 1 else {
+            return PeriodStats(sessions: sorted.isEmpty ? 0 : 1, maxSpeed: sorted.first?.speedKmh ?? 0)
+        }
+        var stats = PeriodStats()
+        var previous = sorted[0]
+        var distance = 0.0
+        var movingSeconds = 0.0
+        var maxSpeed = sorted[0].speedKmh ?? 0
+
+        for point in sorted.dropFirst() {
+            let gap = point.timestamp.timeIntervalSince(previous.timestamp)
+            if gap > 600 {
+                stats.sessions += 1
+            } else {
+                distance += APIService.haversine(
+                    CLLocationCoordinate2D(latitude: previous.coordinate.latitude, longitude: previous.coordinate.longitude),
+                    CLLocationCoordinate2D(latitude: point.coordinate.latitude, longitude: point.coordinate.longitude)
+                ) / 1000
+                if gap > 0 { movingSeconds += gap }
+            }
+            maxSpeed = max(maxSpeed, point.speedKmh ?? 0)
+            previous = point
+        }
+        stats.sessions += 1
+        stats.distanceKm = distance
+        stats.maxSpeed = maxSpeed
+        stats.movingMinutes = Int(movingSeconds / 60)
+        if movingSeconds > 0 {
+            stats.averageSpeed = distance / (movingSeconds / 3600)
+        }
+        return stats
     }
 
     private func number(_ value: Double?, _ digits: Int) -> String {
@@ -87,9 +189,11 @@ struct MaintenanceView: View {
 
     private var telemetry: VehicleTelemetry { model.snapshot.telemetry }
 
-    private var remaining: Double? {
-        guard let due = telemetry.maintenanceMileage, let odo = telemetry.odometer else { return nil }
-        return due - odo
+    private var remaining: Double? { telemetry.maintenanceMileage }
+
+    private var nextServiceOdometer: Double? {
+        guard let remaining, let odo = telemetry.odometer else { return nil }
+        return odo + remaining
     }
 
     var body: some View {
@@ -97,7 +201,7 @@ struct MaintenanceView: View {
             VStack(spacing: Theme.Spacing.lg) {
                 Card {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        SectionHeader("下次保养")
+                        SectionHeader("剩余保养里程")
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(remaining.map { String(format: "%.0f", max(0, $0)) } ?? "--")
                                 .font(Theme.Font.hero)
@@ -109,7 +213,9 @@ struct MaintenanceView: View {
                         if let remaining {
                             ProgressView(value: remaining <= 0 ? 1 : max(0, min(1, 1 - remaining / 1000)))
                                 .tint(remaining <= 0 ? Theme.Palette.danger : Theme.Palette.accent)
-                            Text(remaining <= 0 ? "已超过建议保养里程，请尽快到店保养。" : "距离建议保养还有 \(String(format: "%.0f", remaining)) km")
+                            Text(remaining <= 0
+                                 ? "已超过保养里程，请尽快到店保养。"
+                                 : "下次保养里程约 \(String(format: "%.0f", nextServiceOdometer ?? 0)) km（当前 \(String(format: "%.0f", telemetry.odometer ?? 0)) km + 剩余 \(String(format: "%.0f", remaining)) km）")
                                 .font(Theme.Font.caption)
                                 .foregroundStyle(Theme.Palette.textSecondary)
                         } else {
@@ -124,7 +230,9 @@ struct MaintenanceView: View {
                     VStack(spacing: 0) {
                         InfoRow("当前总里程", value: telemetry.odometer.map { String(format: "%.0f km", $0) } ?? "--")
                         Divider().background(Theme.Palette.separator)
-                        InfoRow("建议保养里程", value: telemetry.maintenanceMileage.map { String(format: "%.0f km", $0) } ?? "--")
+                        InfoRow("剩余保养里程", value: remaining.map { String(format: "%.0f km", $0) } ?? "--")
+                        Divider().background(Theme.Palette.separator)
+                        InfoRow("下次保养里程", value: nextServiceOdometer.map { String(format: "%.0f km", $0) } ?? "--")
                         Divider().background(Theme.Palette.separator)
                         InfoRow("小计里程", value: telemetry.tripMileage.map { String(format: "%.1f km", $0) } ?? "--")
                     }

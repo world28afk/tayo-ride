@@ -15,6 +15,8 @@ struct HomeView: View {
     @State private var showSettings = false
     @State private var showFaults = false
     @State private var showTracks = false
+    @State private var showVehicleInfo = false
+    @State private var showCommLog = false
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
     private var telemetry: VehicleTelemetry { model.snapshot.telemetry }
@@ -27,6 +29,7 @@ struct HomeView: View {
                     vehicleHero
                     metricRow
                     actionRow
+                    vehicleModules
                     if model.menu.ota { firmwareBanner }
                     twoTiles
                     moreGrid
@@ -42,6 +45,16 @@ struct HomeView: View {
             .sheet(isPresented: $showConnection) { BLEDeviceListView().environmentObject(env) }
             .sheet(isPresented: $showAuth) { AuthorizationListView() }
             .sheet(isPresented: $showSettings) { VehicleSettingsView().environmentObject(env) }
+            .sheet(isPresented: $showVehicleInfo) {
+                VehicleInfoSheet()
+                    .environmentObject(env)
+                    .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $showCommLog) {
+                CommLogSheet()
+                    .environmentObject(env)
+                    .presentationDetents([.medium, .large])
+            }
             .navigationDestination(isPresented: $showLocation) {
                 VehicleLocationView(location: model.snapshot.location, vehicleName: vehicle?.displayName ?? "我的摩托车")
                     .environmentObject(env)
@@ -182,15 +195,18 @@ struct HomeView: View {
         }
     }
 
+    private var effectiveLocked: Bool? {
+        env.ble.lockState ?? env.carSocket.remoteLocked ?? telemetry.isLocked
+    }
+
     private var lockText: String {
-        // 云端 `lock` 字段经常滞后，官方首页也只在 BLE 回调里更新锁状态。
-        // 这里只信 BLE，未连接时显示「状态未知」，避免一直误报「已解锁」。
-        guard let locked = env.ble.lockState else { return "状态未知" }
+        // 优先 BLE 回调；没有 BLE 时用 4G 远控回包；最后用云端 lock（0=关锁）。
+        guard let locked = effectiveLocked else { return "状态未知" }
         return locked ? "已上锁" : "已解锁"
     }
 
     private var lockColor: Color {
-        guard let locked = env.ble.lockState else { return Theme.Palette.textSecondary }
+        guard let locked = effectiveLocked else { return Theme.Palette.textSecondary }
         return locked ? Theme.Palette.success : Theme.Palette.warning
     }
 
@@ -235,32 +251,126 @@ struct HomeView: View {
 
     private var actionRow: some View {
         Card {
-            HStack {
+            LazyVGrid(
+                columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
+                spacing: Theme.Spacing.md
+            ) {
                 actionButton("解锁", "lock.open.fill") { perform(.unlock) }
                 actionButton("上锁", "lock.fill") { perform(.lock) }
-                actionButton("座桶", "carseat.left.fill") { perform(.seat) }
+                actionButton("寻车", "location.fill") { showLocation = true }
+                actionButton("座桶", "suitcase.fill") { perform(.seat) }
                 actionButton("油箱盖", "fuelpump.fill") { perform(.fuelTank) }
                 actionButton("授权管理", "person.badge.key.fill") { showAuth = true }
-                actionButton("寻车", "location.fill") { showLocation = true }
             }
         }
     }
 
-    /// 控制指令：未连接时直接提示并拉起连接页，成功/失败都给反馈。
+    /// 控制指令：优先 BLE，未连接时锁车/解锁走 4G 远控。
     private func perform(_ mark: BikeMark) {
-        guard env.ble.state == .ready else {
-            env.toast = "请先连接车辆"
-            showConnection = true
+        if env.ble.state == .ready {
+            Task {
+                do {
+                    try await env.ble.send(mark)
+                    env.toast = "\(mark.displayName)指令已发送"
+                } catch {
+                    env.toast = error.localizedDescription
+                }
+            }
             return
         }
-        Task {
-            do {
-                try await env.ble.send(mark)
-                env.toast = "\(mark.displayName)指令已发送"
-            } catch {
-                env.toast = error.localizedDescription
+        switch mark {
+        case .lock, .unlock:
+            Task {
+                do {
+                    env.toast = "正在通过 4G 发送…"
+                    let target = try await env.prepareSocket()
+                    if mark == .lock {
+                        try await env.carSocket.lock(
+                            userCode: target.userCode,
+                            pkeCode: target.pkeCode,
+                            mcuid: target.mcuid
+                        )
+                    } else {
+                        try await env.carSocket.unlock(
+                            userCode: target.userCode,
+                            pkeCode: target.pkeCode,
+                            mcuid: target.mcuid
+                        )
+                    }
+                    env.toast = "\(mark.displayName)指令已发送"
+                } catch {
+                    env.toast = error.localizedDescription
+                }
             }
+        default:
+            env.toast = "座桶/油箱盖需要先连接蓝牙"
+            showConnection = true
         }
+    }
+
+    /// 车辆信息 / 数字钥匙 / 通信日志：原来车辆页的内容压缩成首页小模块。
+    private var vehicleModules: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            moduleTile(
+                title: "车辆信息",
+                value: vehicle?.displayName ?? "--",
+                subtitle: masked(vehicle?.pkeCode),
+                icon: "motorcycle"
+            ) { showVehicleInfo = true }
+
+            moduleTile(
+                title: "数字钥匙",
+                value: "\(vehicle?.keysCount ?? 0) 把",
+                subtitle: "授权管理",
+                icon: "key.fill"
+            ) { showAuth = true }
+
+            moduleTile(
+                title: "通信日志",
+                value: "\(env.ble.frameLog.count) 条",
+                subtitle: env.ble.state.isConnected ? "蓝牙已连接" : "蓝牙未连接",
+                icon: "antenna.radiowaves.left.and.right"
+            ) { showCommLog = true }
+        }
+    }
+
+    private func moduleTile(
+        title: String,
+        value: String,
+        subtitle: String?,
+        icon: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.accent)
+                Text(title)
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                Text(value)
+                    .font(Theme.Font.headline)
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                    .lineLimit(1)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
+            .padding(Theme.Spacing.sm)
+            .background(Theme.Palette.surface)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func masked(_ value: String?) -> String {
+        guard let value, value.count > 8 else { return value ?? "--" }
+        return String(value.prefix(4)) + "…" + String(value.suffix(4))
     }
 
     private func actionButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
@@ -360,6 +470,7 @@ struct HomeView: View {
                 gridItem("授权管理", "person.badge.key") { showAuth = true }
                 gridItem("骑行轨迹", "chart.bar.xaxis") { showTracks = true }
                 gridItem("故障诊断", "stethoscope") { showFaults = true }
+                gridItem("连接车辆", "antenna.radiowaves.left.and.right") { showConnection = true }
             }
         }
     }

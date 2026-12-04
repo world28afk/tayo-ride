@@ -33,7 +33,7 @@ struct RootTabView: View {
     @State private var selection: Tab = .home
 
     enum Tab: Hashable {
-        case home, vehicle, ride, service, profile
+        case home, ride, service, profile
     }
 
     var body: some View {
@@ -41,10 +41,6 @@ struct RootTabView: View {
             HomeView()
                 .tabItem { Label("首页", systemImage: "house.fill") }
                 .tag(Tab.home)
-
-            VehicleView()
-                .tabItem { Label("车辆", systemImage: "motorcycle.fill") }
-                .tag(Tab.vehicle)
 
             RideView()
                 .tabItem { Label("骑行", systemImage: "point.topleft.down.curvedto.point.bottomright.up") }

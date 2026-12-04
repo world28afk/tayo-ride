@@ -1,5 +1,6 @@
 import SwiftUI
 import ReplayKit
+import NetworkExtension
 import TayoCore
 
 /// 投屏手机画面。
@@ -22,17 +23,104 @@ struct ScreenMirrorPanel: View {
     @State private var timer: Timer?
     @State private var isSending = false
 
+    // 仪表投屏二维码
+    @State private var showScanner = false
+    @State private var qrText = ""
+    @State private var machineType = ""
+    @State private var ssid = ""
+    @State private var wifiPassword = ""
+    @State private var joinedInstrument = false
+    @State private var joinError: String?
+
     private let broadcastExtensionID = "com.tayo.ride.broadcast"
 
     var body: some View {
         VStack(spacing: Theme.Spacing.lg) {
-            startCard
-            previewCard
-            transportCard
+            connectCard
+            if joinedInstrument {
+                startCard
+                previewCard
+                transportCard
+            }
             helpCard
         }
         .onAppear { startPolling() }
         .onDisappear { stopPolling() }
+        .sheet(isPresented: $showScanner) {
+            QRScannerView { code in
+                showScanner = false
+                qrText = code
+                handleQR(code)
+            }
+        }
+    }
+
+    // MARK: - 扫码连接仪表
+
+    private var connectCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                SectionHeader("连接仪表", subtitle: joinedInstrument ? "已连接" : "先扫描仪表二维码")
+                Text("仪表打开「手机投屏」界面后会显示二维码。先扫码连接仪表 WiFi，再开始投屏。")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+
+                HStack(spacing: Theme.Spacing.sm) {
+                    PrimaryButton("扫描仪表二维码", systemImage: "qrcode.viewfinder") {
+                        showScanner = true
+                    }
+                    SecondaryButton("重连", systemImage: "wifi") {
+                        joinWiFi()
+                    }
+                    .disabled(ssid.isEmpty)
+                }
+
+                if !machineType.isEmpty {
+                    InfoRow("仪表机型", value: machineType)
+                }
+                if !ssid.isEmpty {
+                    InfoRow("仪表 WiFi", value: ssid)
+                }
+                HStack(spacing: Theme.Spacing.xs) {
+                    StatusPill(joinedInstrument ? "已连接仪表" : "未连接仪表",
+                               color: joinedInstrument ? Theme.Palette.success : Theme.Palette.textSecondary)
+                }
+                if let joinError {
+                    Text(joinError)
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.danger)
+                }
+            }
+        }
+    }
+
+    private func handleQR(_ raw: String) {
+        let params = InstrumentFirmwareView.queryParameters(raw)
+        machineType = params["machinetype"] ?? ""
+        ssid = params["ssid"] ?? ""
+        wifiPassword = params["pwd"] ?? ""
+        joinError = nil
+        guard !ssid.isEmpty else {
+            joinError = "二维码里没有 ssid，请确认扫描的是仪表投屏二维码。"
+            return
+        }
+        joinWiFi()
+    }
+
+    private func joinWiFi() {
+        guard !ssid.isEmpty else { return }
+        InstrumentWiFi.join(ssid: ssid, password: wifiPassword) { error in
+            Task { @MainActor in
+                if let error {
+                    joinError = error.localizedDescription
+                    joinedInstrument = false
+                } else {
+                    joinError = nil
+                    joinedInstrument = true
+                    env.toast = "已连接仪表 WiFi"
+                }
+            }
+        }
     }
 
     // MARK: - 采集
@@ -244,5 +332,27 @@ struct BroadcastPickerButton: UIViewRepresentable {
 
     func updateUIView(_ uiView: RPSystemBroadcastPickerView, context: Context) {
         uiView.preferredExtension = extensionID
+    }
+}
+
+/// 连接仪表 WiFi。iOS 不允许直接读取/切换 WiFi，只能通过 NEHotspotConfiguration 申请加入。
+enum InstrumentWiFi {
+    static func join(ssid: String, password: String, completion: @escaping (Error?) -> Void) {
+        let configuration: NEHotspotConfiguration
+        if password.isEmpty {
+            configuration = NEHotspotConfiguration(ssid: ssid)
+        } else {
+            configuration = NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
+        }
+        configuration.joinOnce = false
+        NEHotspotConfigurationManager.shared.apply(configuration) { error in
+            if let error = error as NSError?,
+               error.domain == NEHotspotConfigurationErrorDomain,
+               error.code == NEHotspotConfigurationError.alreadyAssociated.rawValue {
+                completion(nil)
+                return
+            }
+            completion(error)
+        }
     }
 }
