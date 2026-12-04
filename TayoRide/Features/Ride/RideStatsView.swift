@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 import TayoCore
 
 /// 骑行数据：按时间段统计骑行次数、最高/平均速度、里程，并展示车机累计数据。
