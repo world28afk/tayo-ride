@@ -13,12 +13,14 @@ public final class NavigationSession: NSObject, ObservableObject {
 
     public enum SessionError: LocalizedError {
         case locationDenied
+        case locationPending
         case routeNotFound
         case alreadyRunning
 
         public var errorDescription: String? {
             switch self {
-            case .locationDenied: return "需要定位权限才能导航"
+            case .locationDenied: return "需要定位权限才能导航，请到设置中开启"
+            case .locationPending: return "已请求定位权限，允许后请再次点击开始导航"
             case .routeNotFound: return "没有找到可用路线"
             case .alreadyRunning: return "导航已在进行中"
             }
@@ -66,6 +68,13 @@ public final class NavigationSession: NSObject, ObservableObject {
 
     // MARK: - 开始 / 结束
 
+    /// 提前请求定位权限（进入导航页时调用）。
+    public func requestLocationPermission() {
+        if locationManager.authorizationStatus == .notDetermined {
+            locationManager.requestAlwaysAuthorization()
+        }
+    }
+
     public func start(to destination: MKMapItem) async throws {
         guard !isActive else { throw SessionError.alreadyRunning }
 
@@ -74,6 +83,7 @@ public final class NavigationSession: NSObject, ObservableObject {
             throw SessionError.locationDenied
         case .notDetermined:
             locationManager.requestAlwaysAuthorization()
+            throw SessionError.locationPending
         default:
             break
         }

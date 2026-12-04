@@ -131,10 +131,22 @@ struct ServiceView: View {
             }
             .buttonStyle(.plain)
 
-            if model.menu.tachograph || model.menu.postInstalledRecorder {
-                row("行车记录仪", "查看记录仪视频与照片", "video.fill")
+            NavigationLink { RideStatsView().environmentObject(env) } label: {
+                row("骑行数据", "里程、速度与油耗统计", "chart.bar.xaxis")
             }
-            row("骑行数据", "里程、油耗与速度统计", "chart.bar.xaxis")
+            .buttonStyle(.plain)
+
+            NavigationLink { MaintenanceView().environmentObject(env) } label: {
+                row("保养提醒", maintenanceText, "calendar.badge.clock")
+            }
+            .buttonStyle(.plain)
+
+            if model.menu.tachograph || model.menu.postInstalledRecorder {
+                NavigationLink { DVRLockedView() } label: {
+                    row("行车记录仪", "查看记录仪视频与照片", "video.fill")
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
@@ -148,8 +160,15 @@ struct ServiceView: View {
                 }
                 .buttonStyle(.plain)
             }
-            row("服务网点", "附近授权门店", "building.2")
-            row("联系客服", "工作日 9:00 - 18:00", "phone")
+            Link(destination: URL(string: "https://m.zontes.com/zontesapp/service/StoreServiceView")!) {
+                row("服务网点", "附近授权门店", "building.2")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink { ContactSupportView() } label: {
+                row("联系客服", "查看官方联系方式", "phone")
+            }
+            .buttonStyle(.plain)
         }
     }
 

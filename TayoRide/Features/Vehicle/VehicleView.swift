@@ -171,7 +171,7 @@ struct VehicleView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 SectionHeader("数字钥匙", subtitle: "PKE 授权与清除")
                 InfoRow("授权状态", value: "已绑定")
-                InfoRow("钥匙数量", value: "1 把")
+                InfoRow("数字钥匙", value: "\(vehicle?.keysCount ?? 1) 把")
                 Text("授权管理沿用官方云端接口，后续版本开放多用户共享。")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)

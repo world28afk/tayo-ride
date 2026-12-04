@@ -40,7 +40,10 @@ struct NavigationScreen: View {
         .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("导航投屏")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { completer.onUpdate = { completions = $0 } }
+        .onAppear {
+            completer.onUpdate = { completions = $0 }
+            navigation.requestLocationPermission()
+        }
     }
 
     // MARK: - 搜索

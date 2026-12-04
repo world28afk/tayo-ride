@@ -42,6 +42,11 @@ public enum APIEndpoint {
     public static let authorizedHistoryList = "/pkeapp/gx/pke/authorization/getAuthorizedHistoryList"
     public static let applyClearKey = "/pkeapp/gx/pke/replacePart/applyClearKey"
 
+    /// 取消授权是路径参数：`.../cancelAuthorization/{authId}`。
+    public static func cancelAuthorizationPath(authId: String) -> String {
+        "\(cancelAuthorization)/\(authId)"
+    }
+
     // 消息
     public static let alertMessage = "/pkeapp/message/getAlertMessage"
     public static let notice = "/pkeapp/message/getNotice"
@@ -293,11 +298,20 @@ public final class APIClient {
 
     /// JSON 请求体（部分接口如 `pkeFaultJson` 只接受 JSON）。
     public func postJSON(path: String, body: [String: Any]) async throws -> JSONObject {
+        try await postBody(path: path, body: body, contentType: "application/json")
+    }
+
+    /// 原 App 的授权接口用 `application/raw` + JSON 正文。
+    public func postRawJSON(path: String, body: [String: Any]) async throws -> JSONObject {
+        try await postBody(path: path, body: body, contentType: "application/raw")
+    }
+
+    private func postBody(path: String, body: [String: Any], contentType: String) async throws -> JSONObject {
         guard let token else { throw APIError.notLoggedIn }
         var request = URLRequest(url: url(for: path))
         request.httpMethod = "POST"
         request.timeoutInterval = configuration.timeout
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         request.setValue(token, forHTTPHeaderField: "X-Token")
         applyCommonHeaders(to: &request)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)

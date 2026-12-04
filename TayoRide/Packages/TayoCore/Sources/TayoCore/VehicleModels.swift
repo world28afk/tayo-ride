@@ -17,6 +17,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
     /// 车型图片（原 App 用 `indexImg` / `smallImg` / `nameImg` 拼 URL）
     public var imageName: String?
     public var topViewImageName: String?
+    /// 数字钥匙数量（云端 `newKeysCount`）
+    public var keysCount: Int?
 
     public init(
         id: String,
@@ -32,7 +34,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         firmwareVersion: String? = nil,
         serviceValidUntil: Date? = nil,
         imageName: String? = nil,
-        topViewImageName: String? = nil
+        topViewImageName: String? = nil,
+        keysCount: Int? = nil
     ) {
         self.id = id
         self.pkeCode = pkeCode
@@ -48,6 +51,7 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         self.serviceValidUntil = serviceValidUntil
         self.imageName = imageName
         self.topViewImageName = topViewImageName
+        self.keysCount = keysCount
     }
 
     public var displayName: String {
@@ -71,7 +75,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
             firmwareVersion: json.string("versionCode", "firmwareVersion"),
             serviceValidUntil: json.string("serviceValidTime", "validTime").flatMap(ISO8601.date(from:)),
             imageName: json.string("indexImg", "smallImg"),
-            topViewImageName: json.string("indexTopViewImg")
+            topViewImageName: json.string("indexTopViewImg"),
+            keysCount: json.int("newKeysCount") ?? 1
         )
     }
 }

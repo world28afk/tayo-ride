@@ -72,7 +72,7 @@ public struct JSONObject {
         if let array = value as? [Any] {
             return array.compactMap { JSONObject(any: $0) }
         }
-        if let dict = value as? [String: Any] {
+        if let dict = value as? [String: Any], !dict.isEmpty {
             return [JSONObject(raw: dict)]
         }
         return []

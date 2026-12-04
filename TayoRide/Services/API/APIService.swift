@@ -80,7 +80,7 @@ public final class APIService: ObservableObject {
 
     public func loadHomeSnapshot() async throws -> HomeSnapshot {
         let json = try await client.get(path: APIEndpoint.homeData)
-        return HomeSnapshot.from(json)
+        return HomeSnapshot.from(json.object("data") ?? json)
     }
 
     public func loadMenu() async throws -> VehicleMenuFlags {
@@ -148,6 +148,43 @@ public final class APIService: ObservableObject {
             ))
         }
         return result
+    }
+
+    /// 新增授权：POST `application/raw` + JSON。
+    public func addAuthorization(
+        carId: String,
+        phone: String,
+        start: Date,
+        end: Date,
+        password: String
+    ) async throws {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+
+        let json = try await client.postRawJSON(
+            path: APIEndpoint.addAuthorization,
+            body: [
+                "id": carId,
+                "byUserCode": phone,
+                "startTime": formatter.string(from: start),
+                "endTime": formatter.string(from: end),
+                "numberPwd": password
+            ]
+        )
+        if let code = json.int("code"), code != 200, code != 0 {
+            throw APIError.server(json.string("msg") ?? "授权失败")
+        }
+    }
+
+    /// 取消授权：`POST /authorization/cancelAuthorization/{authId}`。
+    public func cancelAuthorization(id: String) async throws {
+        let json = try await client.post(
+            path: APIEndpoint.cancelAuthorizationPath(authId: id)
+        )
+        if let code = json.int("code"), code != 200, code != 0 {
+            throw APIError.server(json.string("msg") ?? "取消失败")
+        }
     }
 
     // MARK: - 固件
@@ -225,7 +262,7 @@ public final class APIService: ObservableObject {
         )
     }
 
-    static func haversine(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+    nonisolated static func haversine(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
         let r = 6371.0
         let dLat = (b.latitude - a.latitude) * .pi / 180
         let dLon = (b.longitude - a.longitude) * .pi / 180
@@ -298,7 +335,11 @@ public final class APIService: ObservableObject {
     static func mapFirmware(_ json: JSONObject) -> [FirmwareItem] {
         let items = json.array("data", "list", "firmwareList", "rows")
         return items.enumerated().compactMap { index, item in
-            mapFirmwareItem(item, fallbackID: "fw-\(index)", type: nil)
+            // 服务端出错时会返回 `data:{}`，这里过滤掉空条目，避免出现「什么信息都没有的固件」。
+            guard item.string("versionName", "version", "name", "firmware", "firmwarePath") != nil else {
+                return nil
+            }
+            return mapFirmwareItem(item, fallbackID: "fw-\(index)", type: nil)
         }
     }
 

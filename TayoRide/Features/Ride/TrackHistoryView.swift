@@ -2,20 +2,37 @@ import SwiftUI
 import MapKit
 import TayoCore
 
-/// 历史轨迹：按时间范围拉取点位，绘制路线。
+/// 历史轨迹：地图 + 按天分段列表。
 struct TrackHistoryView: View {
     @EnvironmentObject private var env: AppEnvironment
 
     @State private var days = 1
     @State private var tracks: [RideTrack] = []
+    @State private var segments: [DaySegment] = []
+    @State private var selected: DaySegment?
     @State private var isLoading = false
     @State private var errorText: String?
     @State private var position: MapCameraPosition = .automatic
 
-    private var points: [CLLocationCoordinate2D] {
-        tracks.first?.points.map {
+    struct DaySegment: Identifiable, Equatable {
+        let id: String
+        let date: Date
+        let points: [TrackPoint]
+        let distanceKm: Double
+
+        var startTime: Date? { points.first?.timestamp }
+        var endTime: Date? { points.last?.timestamp }
+        var durationMinutes: Int {
+            guard let s = startTime, let e = endTime else { return 0 }
+            return max(0, Int(e.timeIntervalSince(s) / 60))
+        }
+    }
+
+    private var shownPoints: [CLLocationCoordinate2D] {
+        let source = selected?.points ?? tracks.first?.points ?? []
+        return source.map {
             CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
-        } ?? []
+        }
     }
 
     var body: some View {
@@ -30,41 +47,51 @@ struct TrackHistoryView: View {
             .onChange(of: days) { _, _ in Task { await load() } }
 
             Map(position: $position) {
-                if points.count >= 2 {
-                    MapPolyline(coordinates: points)
+                if shownPoints.count >= 2 {
+                    MapPolyline(coordinates: shownPoints)
                         .stroke(Theme.Palette.accent, lineWidth: 4)
                 }
-                if let first = points.first {
+                if let first = shownPoints.first {
                     Marker("起点", coordinate: first).tint(Theme.Palette.success)
                 }
-                if let last = points.last {
+                if let last = shownPoints.last {
                     Marker("终点", coordinate: last).tint(Theme.Palette.danger)
                 }
             }
             .mapStyle(.standard(pointsOfInterest: .excludingAll))
-            .frame(maxHeight: .infinity)
+            .frame(height: 260)
             .overlay {
                 if isLoading && tracks.isEmpty {
                     ProgressView()
                 }
-                if !isLoading && points.isEmpty {
+                if !isLoading && shownPoints.isEmpty {
                     Text(errorText ?? "该时间段没有轨迹")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
                 }
             }
 
-            if let track = tracks.first {
-                HStack {
-                    StatTile("里程", value: String(format: "%.1f", track.distanceKm), unit: "km", systemImage: "road.lanes")
-                    Divider().frame(height: 40)
-                    StatTile("时长", value: durationText(track), unit: "", systemImage: "clock")
-                    Divider().frame(height: 40)
-                    StatTile("平均速度", value: String(format: "%.0f", averageSpeed(track)), unit: "km/h", systemImage: "speedometer")
+            List {
+                if !segments.isEmpty {
+                    Section("轨迹列表") {
+                        ForEach(segments) { segment in
+                            Button {
+                                selected = segment
+                                focus(segment)
+                            } label: {
+                                segmentRow(segment)
+                            }
+                            .buttonStyle(.plain)
+                            .listRowBackground(
+                                selected?.id == segment.id ? Theme.Palette.surfaceSecondary : Theme.Palette.surface
+                            )
+                        }
+                    }
                 }
-                .padding(Theme.Spacing.md)
-                .background(Theme.Palette.surface)
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Theme.Palette.background)
         }
         .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("历史轨迹")
@@ -72,15 +99,40 @@ struct TrackHistoryView: View {
         .task { await load() }
     }
 
-    private func durationText(_ track: RideTrack) -> String {
-        let minutes = max(0, Int(track.endTime.timeIntervalSince(track.startTime) / 60))
-        return minutes >= 60 ? "\(minutes / 60)h\(minutes % 60)m" : "\(minutes)m"
+    private func segmentRow(_ segment: DaySegment) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(segment.date.formatted(date: .abbreviated, time: .omitted))
+                    .font(Theme.Font.headline)
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                Spacer()
+                Text(String(format: "%.1f km", segment.distanceKm))
+                    .font(Theme.Font.headline)
+                    .foregroundStyle(Theme.Palette.accent)
+            }
+            HStack(spacing: Theme.Spacing.sm) {
+                if let start = segment.startTime, let end = segment.endTime {
+                    Text("\(start.formatted(date: .omitted, time: .shortened)) - \(end.formatted(date: .omitted, time: .shortened))")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                }
+                Text("· \(segment.durationMinutes) 分钟")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                Text("· \(segment.points.count) 个点")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+        .padding(.vertical, 2)
     }
 
-    private func averageSpeed(_ track: RideTrack) -> Double {
-        let hours = track.endTime.timeIntervalSince(track.startTime) / 3600
-        guard hours > 0 else { return 0 }
-        return track.distanceKm / hours
+    private func focus(_ segment: DaySegment) {
+        guard let first = segment.points.first else { return }
+        position = .region(MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: first.coordinate.latitude, longitude: first.coordinate.longitude),
+            span: MKCoordinateSpan(latitudeDelta: 0.03, longitudeDelta: 0.03)
+        ))
     }
 
     private func load() async {
@@ -90,7 +142,9 @@ struct TrackHistoryView: View {
         defer { isLoading = false }
         do {
             tracks = try await env.api.loadTracks(pkeCode: vehicle.pkeCode, days: days)
-            if let first = points.first {
+            segments = Self.group(tracks.flatMap(\.points))
+            selected = segments.first
+            if let first = shownPoints.first {
                 position = .region(MKCoordinateRegion(
                     center: first,
                     span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
@@ -98,6 +152,30 @@ struct TrackHistoryView: View {
             }
         } catch {
             errorText = error.localizedDescription
+        }
+    }
+
+    /// 按自然日切分轨迹点，并计算每段距离。
+    static func group(_ points: [TrackPoint]) -> [DaySegment] {
+        let calendar = Calendar.current
+        let grouped = Dictionary(grouping: points) { calendar.startOfDay(for: $0.timestamp) }
+        return grouped.keys.sorted(by: >).compactMap { day in
+            guard let list = grouped[day]?.sorted(by: { $0.timestamp < $1.timestamp }), !list.isEmpty else {
+                return nil
+            }
+            var distance: Double = 0
+            for i in 1..<list.count {
+                distance += APIService.haversine(
+                    CLLocationCoordinate2D(latitude: list[i - 1].coordinate.latitude, longitude: list[i - 1].coordinate.longitude),
+                    CLLocationCoordinate2D(latitude: list[i].coordinate.latitude, longitude: list[i].coordinate.longitude)
+                )
+            }
+            return DaySegment(
+                id: "\(day.timeIntervalSince1970)",
+                date: day,
+                points: list,
+                distanceKm: distance
+            )
         }
     }
 }

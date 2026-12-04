@@ -39,7 +39,6 @@ struct HomeView: View {
             .refreshable { await model.load(api: env.api, session: env.session) }
             .task { await model.load(api: env.api, session: env.session) }
             .navigationBarHidden(true)
-            .sheet(isPresented: $showVehicles) { VehiclePickerView() }
             .sheet(isPresented: $showConnection) { BLEDeviceListView().environmentObject(env) }
             .sheet(isPresented: $showAuth) { AuthorizationListView() }
             .sheet(isPresented: $showSettings) { VehicleSettingsView().environmentObject(env) }
@@ -63,24 +62,37 @@ struct HomeView: View {
 
     private var topBar: some View {
         HStack(spacing: Theme.Spacing.sm) {
-            Button {
-                showVehicles = true
+            Menu {
+                ForEach(allVehicles) { item in
+                    Button {
+                        env.session.currentVehicleID = item.id
+                        env.syncBLECredentials()
+                        Task { await model.load(api: env.api, session: env.session) }
+                    } label: {
+                        if item.id == vehicle?.id {
+                            Label(item.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(item.displayName)
+                        }
+                    }
+                }
             } label: {
                 HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(vehicle?.displayName ?? "选择车辆")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(Theme.Palette.textPrimary)
+                        HStack(spacing: 4) {
+                            Text(vehicle?.displayName ?? "选择车辆")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(Theme.Palette.textPrimary)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
                         Text(vehicle?.modelName ?? "未绑定")
                             .font(Theme.Font.caption)
                             .foregroundStyle(Theme.Palette.textSecondary)
                     }
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Theme.Palette.textSecondary)
                 }
             }
-            .buttonStyle(.plain)
 
             Spacer()
 
@@ -122,8 +134,12 @@ struct HomeView: View {
 
     // MARK: - 车辆图片
 
+    private var allVehicles: [Vehicle] {
+        env.session.vehicles + env.session.localVehicles
+    }
+
     private var vehicleHero: some View {
-        VStack(spacing: Theme.Spacing.sm) {
+        VStack(spacing: Theme.Spacing.md) {
             ZStack(alignment: .topTrailing) {
                 RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill(
@@ -133,31 +149,36 @@ struct HomeView: View {
                             endPoint: .bottom
                         )
                     )
-                    .frame(height: 200)
 
                 AsyncImage(url: env.api.filePaths?.imageURL(vehicle?.imageName)) { phase in
                     switch phase {
                     case .success(let image):
-                        image.resizable().scaledToFit().padding(24)
+                        image
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: 170)
+                            .padding(.horizontal, Theme.Spacing.md)
                     default:
                         Image(systemName: "motorcycle")
                             .font(.system(size: 64, weight: .light))
-                            .foregroundStyle(Theme.Palette.textSecondary.opacity(0.5))
+                            .foregroundStyle(Theme.Palette.textSecondary.opacity(0.45))
+                            .frame(maxWidth: .infinity, maxHeight: 170)
                     }
                 }
-                .frame(height: 200)
+                .frame(maxWidth: .infinity)
+                .frame(height: 190)
 
                 StatusPill(lockText, color: lockColor)
                     .padding(Theme.Spacing.md)
             }
+            .frame(height: 190)
 
-            HStack(spacing: Theme.Spacing.lg) {
+            HStack(spacing: Theme.Spacing.sm) {
                 heroMetric("油量", value: percentText(telemetry.fuelPercent), unit: "%")
                 heroMetric("续航", value: numberText(telemetry.rangeKm), unit: "km")
                 heroMetric("电压", value: voltageText, unit: "V")
                 heroMetric("水温", value: numberText(telemetry.waterTemp), unit: "℃")
             }
-            .padding(.horizontal, Theme.Spacing.xs)
         }
     }
 

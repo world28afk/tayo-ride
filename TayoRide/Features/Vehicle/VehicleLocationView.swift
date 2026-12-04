@@ -8,33 +8,48 @@ struct VehicleLocationView: View {
     let location: Coordinate?
     let vehicleName: String
 
-    @State private var position: MapCameraPosition
+    @State private var position: MapCameraPosition = .automatic
     @State private var current: Coordinate?
-
-    init(location: Coordinate?, vehicleName: String) {
-        self.location = location
-        self.vehicleName = vehicleName
-        let coord = location.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-            ?? CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737)
-        _position = State(initialValue: .region(MKCoordinateRegion(
-            center: coord,
-            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
-        )))
-        _current = State(initialValue: location)
-    }
+    @State private var isLoading = false
+    @State private var errorText: String?
+    @State private var updatedAt: Date?
 
     var body: some View {
         VStack(spacing: 0) {
-            Map(position: $position) {
-                if let current {
-                    Marker(vehicleName, coordinate: CLLocationCoordinate2D(
-                        latitude: current.latitude,
-                        longitude: current.longitude
-                    ))
-                    .tint(Theme.Palette.accent)
+            ZStack {
+                Map(position: $position) {
+                    if let current {
+                        Marker(vehicleName, coordinate: CLLocationCoordinate2D(
+                            latitude: current.latitude,
+                            longitude: current.longitude
+                        ))
+                        .tint(Theme.Palette.accent)
+                    }
+                }
+                .mapStyle(.standard(pointsOfInterest: .excludingAll))
+
+                if isLoading {
+                    ProgressView()
+                        .padding(Theme.Spacing.md)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
+                }
+
+                if current == nil && !isLoading {
+                    VStack(spacing: Theme.Spacing.sm) {
+                        Image(systemName: "location.slash")
+                            .font(.system(size: 32, weight: .light))
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                        Text(errorText ?? "车辆未上报定位")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                        Button("重新获取") { Task { await refresh() } }
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.accent)
+                    }
                 }
             }
-            .mapStyle(.standard(pointsOfInterest: .excludingAll))
             .frame(maxHeight: .infinity)
 
             VStack(spacing: Theme.Spacing.sm) {
@@ -46,19 +61,22 @@ struct VehicleLocationView: View {
                         Text(coordinateText)
                             .font(Theme.Font.mono)
                             .foregroundStyle(Theme.Palette.textSecondary)
+                        if let updatedAt {
+                            Text("更新于 \(updatedAt.formatted(date: .abbreviated, time: .shortened))")
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
                     }
                     Spacer()
-                    if let updated = env.session.currentVehicle?.firmwareVersion {
-                        Text(updated)
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                    }
                 }
 
                 HStack(spacing: Theme.Spacing.sm) {
                     PrimaryButton("导航到这里", systemImage: "arrow.triangle.turn.up.right.circle") {
                         openInMaps()
                     }
+                    .disabled(current == nil)
+                    .opacity(current == nil ? 0.5 : 1)
+
                     SecondaryButton("刷新", systemImage: "arrow.clockwise") {
                         Task { await refresh() }
                     }
@@ -78,12 +96,25 @@ struct VehicleLocationView: View {
     }
 
     private func refresh() async {
-        guard let snapshot = try? await env.api.loadHomeSnapshot(), let loc = snapshot.location else { return }
-        current = loc
-        position = .region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude),
-            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
-        ))
+        isLoading = true
+        errorText = nil
+        defer { isLoading = false }
+        do {
+            let snapshot = try await env.api.loadHomeSnapshot()
+            guard let loc = snapshot.location else {
+                current = nil
+                errorText = "车辆最近没有上报经纬度"
+                return
+            }
+            current = loc
+            updatedAt = snapshot.telemetry.updateTime
+            position = .region(MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude),
+                span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+            ))
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 
     private func openInMaps() {
