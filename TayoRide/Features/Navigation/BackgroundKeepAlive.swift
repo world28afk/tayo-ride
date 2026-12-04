@@ -38,6 +38,16 @@ public final class BackgroundKeepAlive {
         do {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
+        } catch {
+            // 某些机型/被其他 App 占用时 playback 会失败，退回 ambient 再试一次。
+            do {
+                try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+                try session.setActive(true)
+            } catch {
+                throw KeepAliveError.audioSessionFailed(error.localizedDescription)
+            }
+        }
+        do {
             let data = SilentAudio.wav(seconds: 2)
             let player = try AVAudioPlayer(data: data)
             player.numberOfLoops = -1

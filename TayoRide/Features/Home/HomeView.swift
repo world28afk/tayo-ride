@@ -183,11 +183,17 @@ struct HomeView: View {
     }
 
     private var lockText: String {
+        if let locked = env.ble.lockState {
+            return locked ? "已上锁" : "已解锁"
+        }
         guard let locked = telemetry.isLocked else { return "状态未知" }
         return locked ? "已上锁" : "已解锁"
     }
 
     private var lockColor: Color {
+        if let locked = env.ble.lockState {
+            return locked ? Theme.Palette.success : Theme.Palette.warning
+        }
         guard let locked = telemetry.isLocked else { return Theme.Palette.textSecondary }
         return locked ? Theme.Palette.success : Theme.Palette.warning
     }
@@ -234,11 +240,28 @@ struct HomeView: View {
     private var actionRow: some View {
         Card {
             HStack {
-                actionButton("解锁", "lock.open.fill") { Task { try? await env.ble.send(.unlock) } }
-                actionButton("上锁", "lock.fill") { Task { try? await env.ble.send(.lock) } }
-                actionButton("座桶", "carseat.left.fill") { Task { try? await env.ble.send(.seat) } }
-                actionButton("油箱盖", "fuelpump.fill") { Task { try? await env.ble.send(.fuelTank) } }
+                actionButton("解锁", "lock.open.fill") { perform(.unlock) }
+                actionButton("上锁", "lock.fill") { perform(.lock) }
+                actionButton("座桶", "carseat.left.fill") { perform(.seat) }
+                actionButton("油箱盖", "fuelpump.fill") { perform(.fuelTank) }
                 actionButton("授权管理", "person.badge.key.fill") { showAuth = true }
+            }
+        }
+    }
+
+    /// 控制指令：未连接时直接提示并拉起连接页，成功/失败都给反馈。
+    private func perform(_ mark: BikeMark) {
+        guard env.ble.state == .ready else {
+            env.toast = "请先连接车辆"
+            showConnection = true
+            return
+        }
+        Task {
+            do {
+                try await env.ble.send(mark)
+                env.toast = "\(mark.displayName)指令已发送"
+            } catch {
+                env.toast = error.localizedDescription
             }
         }
     }

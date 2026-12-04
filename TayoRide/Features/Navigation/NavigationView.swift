@@ -161,11 +161,20 @@ struct NavigationScreen: View {
                     .foregroundStyle(Theme.Palette.textSecondary)
 
                 HStack(spacing: Theme.Spacing.xs) {
-                    StatusPill(navigation.isBackgroundMode ? "保活已开启" : "保活未开启",
-                               color: navigation.isBackgroundMode ? Theme.Palette.success : Theme.Palette.textSecondary)
+                    StatusPill(
+                        navigation.isBackgroundMode ? "保活已开启" : (navigation.keepAliveError == nil ? "导航未开始" : "保活失败"),
+                        color: navigation.isBackgroundMode ? Theme.Palette.success :
+                            (navigation.keepAliveError == nil ? Theme.Palette.textSecondary : Theme.Palette.danger)
+                    )
                     if env.ble.state.isConnected {
                         StatusPill("车辆已连接", color: Theme.Palette.success)
                     }
+                }
+
+                if let error = navigation.keepAliveError {
+                    Text("保活失败：\(error)")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.danger)
                 }
             }
         }

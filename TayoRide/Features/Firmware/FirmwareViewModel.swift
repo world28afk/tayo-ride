@@ -5,44 +5,42 @@ import TayoCore
 @MainActor
 final class FirmwareViewModel: ObservableObject {
 
-    @Published private(set) var latest: [FirmwareItem] = []
-    @Published private(set) var history: [FirmwareItem] = []
+    @Published private(set) var groups: [FirmwareGroup] = []
+    @Published private(set) var historyGroups: [FirmwareGroup] = []
     @Published private(set) var isLoading = false
     @Published private(set) var errorText: String?
 
-    /// 拉取可升级固件 + 三类仪表固件版本。
+    /// 可升级固件 + 历史固件。
     ///
-    /// 注意：官方 1.67 没有 `getFirmWareHistory`（会 404），历史版本来自
-    /// `getInstrumentList?firmware=<1|2|3>&itemCode=...` 的 `firmwareVersionList`。
-    func load(api: APIService, pkeCode: String, itemCode: String?, modelCode: String?) async {
+    /// 官方 1.67 的接口是路径参数：
+    /// - `/version/getFirmWareList/redis/{pkeCode}`
+    /// - `/version/getFirmWareHistory/{pkeCode}`
+    func load(api: APIService, pkeCode: String) async {
         isLoading = true
         errorText = nil
         defer { isLoading = false }
-
-        var merged: [FirmwareItem] = []
-        var errors: [String] = []
-
         do {
-            merged += try await api.loadFirmwareList(pkeCode: pkeCode)
-        } catch {
-            errors.append(error.localizedDescription)
-        }
-
-        if let itemCode, !itemCode.isEmpty {
-            for firmware in 1...3 {
-                do {
-                    merged += try await api.loadInstrumentFirmware(itemCode: itemCode, firmware: firmware)
-                } catch {
-                    errors.append(error.localizedDescription)
-                }
+            async let list = api.loadFirmwareGroups(pkeCode: pkeCode)
+            async let history = api.loadFirmwareHistoryGroups(pkeCode: pkeCode)
+            let (listGroups, historyGroups) = try await (list, history)
+            self.groups = FirmwareCatalog.nonEmpty(listGroups)
+            self.historyGroups = FirmwareCatalog.nonEmpty(historyGroups)
+            if self.groups.isEmpty && self.historyGroups.isEmpty {
+                self.errorText = "该车型暂未发布固件"
             }
+        } catch {
+            errorText = error.localizedDescription
         }
+    }
 
-        let deduped = Dictionary(grouping: merged, by: \.id).compactMap { $0.value.first }
-        history = deduped
-        latest = FirmwareCatalog.latest(deduped, modelCode: modelCode)
-        if deduped.isEmpty {
-            errorText = errors.first
+    /// 历史页按模式筛选。
+    func history(for mode: FirmwareHistoryView.Mode) -> [FirmwareGroup] {
+        switch mode {
+        case .dashboardOnly:
+            let dash = FirmwareCatalog.dashboardGroups(historyGroups)
+            return dash.isEmpty ? FirmwareCatalog.dashboardGroups(groups) : dash
+        case .all:
+            return historyGroups.isEmpty ? groups : historyGroups
         }
     }
 }

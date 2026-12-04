@@ -20,22 +20,19 @@ struct FirmwareHistoryView: View {
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
 
-    private var items: [FirmwareItem] {
-        switch mode {
-        case .dashboardOnly:
-            return FirmwareCatalog.dashboardHistory(model.history, modelCode: vehicle?.modelCode)
-        case .all:
-            return FirmwareCatalog.allHistory(model.history, modelCode: vehicle?.modelCode)
-        }
+    private var groups: [FirmwareGroup] { model.history(for: mode) }
+
+    private var totalCount: Int {
+        groups.reduce(0) { $0 + $1.versions.count }
     }
 
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.md) {
                 header
-                if model.isLoading && model.history.isEmpty {
+                if model.isLoading && groups.isEmpty {
                     ProgressView().padding(.top, 40)
-                } else if items.isEmpty {
+                } else if groups.isEmpty {
                     Card {
                         EmptyStateView(
                             systemImage: "tray",
@@ -44,7 +41,14 @@ struct FirmwareHistoryView: View {
                         )
                     }
                 } else {
-                    content
+                    ForEach(groups) { group in
+                        VStack(spacing: Theme.Spacing.sm) {
+                            SectionHeader(group.typeName, subtitle: "\(group.versions.count) 个版本")
+                            ForEach(group.versions) { item in
+                                row(item)
+                            }
+                        }
+                    }
                 }
             }
             .padding(.horizontal, Theme.Spacing.md)
@@ -59,7 +63,7 @@ struct FirmwareHistoryView: View {
 
     private var header: some View {
         HStack {
-            Text("\(vehicle?.modelName ?? "当前车型") · 共 \(items.count) 个版本")
+            Text("\(vehicle?.modelName ?? "当前车型") · 共 \(totalCount) 个版本")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Palette.textSecondary)
             Spacer()
@@ -67,28 +71,9 @@ struct FirmwareHistoryView: View {
         .padding(.top, Theme.Spacing.xs)
     }
 
-    @ViewBuilder
-    private var content: some View {
-        if mode == .all {
-            ForEach(FirmwareCatalog.grouped(items)) { group in
-                VStack(spacing: Theme.Spacing.sm) {
-                    SectionHeader("\(group.type.displayName)固件", subtitle: "\(group.items.count) 个版本")
-                    ForEach(group.items) { item in
-                        row(item)
-                    }
-                }
-            }
-        } else {
-            ForEach(items) { item in
-                row(item)
-            }
-        }
-    }
-
     private func row(_ item: FirmwareItem) -> some View {
         NavigationLink {
-            FirmwareDetailView(item: item)
-                .environmentObject(env)
+            FirmwareDetailView(item: item).environmentObject(env)
         } label: {
             Card {
                 HStack(spacing: Theme.Spacing.md) {
@@ -96,9 +81,11 @@ struct FirmwareHistoryView: View {
                         Text(item.versionName)
                             .font(Theme.Font.headline)
                             .foregroundStyle(Theme.Palette.textPrimary)
+                            .lineLimit(1)
                         Text(subtitle(for: item))
                             .font(Theme.Font.caption)
                             .foregroundStyle(Theme.Palette.textSecondary)
+                            .lineLimit(1)
                     }
                     Spacer()
                     Image(systemName: "arrow.down.circle")
@@ -112,20 +99,20 @@ struct FirmwareHistoryView: View {
 
     private func subtitle(for item: FirmwareItem) -> String {
         var parts: [String] = []
-        if let date = item.createdAt {
-            parts.append(date.formatted(date: .abbreviated, time: .omitted))
-        }
         if let size = item.fileSize, size > 0 {
             parts.append(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
         }
         if let crc = item.crc32, !crc.isEmpty {
             parts.append("CRC \(crc.prefix(8))")
         }
-        return parts.isEmpty ? item.name : parts.joined(separator: " · ")
+        if let notes = item.releaseNotes, !notes.isEmpty {
+            parts.append(notes)
+        }
+        return parts.isEmpty ? item.typeName : parts.joined(separator: " · ")
     }
 
     private func load() async {
         guard let vehicle else { return }
-        await model.load(api: env.api, pkeCode: vehicle.pkeCode, itemCode: vehicle.modelCode, modelCode: vehicle.modelCode)
+        await model.load(api: env.api, pkeCode: vehicle.pkeCode)
     }
 }

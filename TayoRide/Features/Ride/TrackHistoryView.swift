@@ -30,9 +30,17 @@ struct TrackHistoryView: View {
 
     private var shownPoints: [CLLocationCoordinate2D] {
         let source = selected?.points ?? tracks.first?.points ?? []
-        return source.map {
+        let coords = source.map {
             CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
         }
+        return Self.sampled(coords)
+    }
+
+    /// 轨迹点可能上千个，绘制前降采样，避免地图卡顿。
+    static func sampled(_ coords: [CLLocationCoordinate2D], limit: Int = 160) -> [CLLocationCoordinate2D] {
+        guard coords.count > limit, limit > 1 else { return coords }
+        let step = Double(coords.count - 1) / Double(limit - 1)
+        return (0..<limit).map { coords[Int((Double($0) * step).rounded())] }
     }
 
     var body: some View {

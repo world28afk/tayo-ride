@@ -80,6 +80,8 @@ public final class BLEManager: NSObject, ObservableObject {
     @Published public private(set) var telemetry: TelemetrySnapshot?
     @Published public private(set) var lastError: String?
     @Published public private(set) var frameLog: [String] = []
+    /// 车锁状态：由控制指令结果推断；未知时为 nil。
+    @Published public private(set) var lockState: Bool?
 
     /// 当前车辆；设置后连接时会使用其 pkeCode / mcuid。
     public var pkeCode: String = ""
@@ -168,6 +170,11 @@ public final class BLEManager: NSObject, ObservableObject {
         )
         let frame = BLEProtocol.command(pkeCode: pkeCode, mark: mark, encryptedPayload: signature)
         try await sendAndWait(frame: frame, channel: BLEProtocol.channelCommand, key: mark.rawValue, what: mark.displayName)
+        switch mark {
+        case .lock: lockState = true
+        case .unlock: lockState = false
+        default: break
+        }
     }
 
     /// 发送自定义帧（固件刷写等场景）。

@@ -1,59 +1,120 @@
 import SwiftUI
 import TayoCore
 
-/// 消息中心：公告 + 未读计数。
+/// 消息中心：分为「异常记录」与「官方通知」。
 struct MessageCenterView: View {
+    enum Tab: String, CaseIterable {
+        case alarm = "异常记录"
+        case notice = "官方通知"
+    }
+
     @EnvironmentObject private var env: AppEnvironment
 
+    @State private var tab: Tab = .notice
     @State private var notices: [APIService.Notice] = []
+    @State private var alarms: [APIService.FaultRecord] = []
     @State private var isLoading = false
     @State private var errorText: String?
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.md) {
-                if isLoading && notices.isEmpty {
-                    ProgressView().padding(.top, 40)
-                } else if notices.isEmpty {
-                    Card {
-                        EmptyStateView(
-                            systemImage: "bell.slash",
-                            title: "暂无公告",
-                            message: errorText ?? "官方发布的公告会显示在这里。"
-                        )
-                    }
-                } else {
-                    ForEach(notices) { notice in
-                        Card {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(notice.title)
-                                        .font(Theme.Font.headline)
-                                        .foregroundStyle(Theme.Palette.textPrimary)
-                                    Spacer()
-                                    if let time = notice.time {
-                                        Text(time.formatted(date: .abbreviated, time: .omitted))
-                                            .font(Theme.Font.caption)
-                                            .foregroundStyle(Theme.Palette.textSecondary)
-                                    }
-                                }
-                                if !notice.content.isEmpty {
-                                    Text(notice.content)
-                                        .font(Theme.Font.caption)
-                                        .foregroundStyle(Theme.Palette.textSecondary)
-                                }
-                            }
-                        }
+        VStack(spacing: 0) {
+            Picker("分类", selection: $tab) {
+                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(Theme.Spacing.md)
+
+            ScrollView {
+                VStack(spacing: Theme.Spacing.md) {
+                    if isLoading {
+                        ProgressView().padding(.top, 40)
+                    } else if tab == .notice {
+                        noticeList
+                    } else {
+                        alarmList
                     }
                 }
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.bottom, Theme.Spacing.xxl)
             }
-            .padding(Theme.Spacing.md)
         }
         .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("消息")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
+    }
+
+    @ViewBuilder
+    private var noticeList: some View {
+        if notices.isEmpty {
+            Card {
+                EmptyStateView(
+                    systemImage: "bell.slash",
+                    title: "暂无官方通知",
+                    message: errorText ?? "官方发布的公告会显示在这里。"
+                )
+            }
+        } else {
+            ForEach(notices) { notice in
+                Card {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(notice.title)
+                                .font(Theme.Font.headline)
+                                .foregroundStyle(Theme.Palette.textPrimary)
+                            Spacer()
+                            if let time = notice.time {
+                                Text(time.formatted(date: .abbreviated, time: .omitted))
+                                    .font(Theme.Font.caption)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
+                            }
+                        }
+                        if !notice.content.isEmpty {
+                            Text(notice.content)
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var alarmList: some View {
+        if alarms.isEmpty {
+            Card {
+                EmptyStateView(
+                    systemImage: "checkmark.shield",
+                    title: "暂无异常记录",
+                    message: "车辆上报的告警会显示在这里。"
+                )
+            }
+        } else {
+            ForEach(alarms) { item in
+                Card {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(item.code)
+                                .font(.system(.headline, design: .monospaced))
+                                .foregroundStyle(Theme.Palette.danger)
+                            Spacer()
+                            if let time = item.time {
+                                Text(time.formatted(date: .abbreviated, time: .shortened))
+                                    .font(Theme.Font.caption)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
+                            }
+                        }
+                        if !item.desc.isEmpty {
+                            Text(item.desc)
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func load() async {
@@ -64,6 +125,9 @@ struct MessageCenterView: View {
             notices = try await env.api.loadNotices()
         } catch {
             errorText = error.localizedDescription
+        }
+        if let vehicle = env.session.currentVehicle {
+            alarms = (try? await env.api.loadFaults(pkeCode: vehicle.pkeCode)) ?? []
         }
     }
 }

@@ -34,6 +34,7 @@ public final class NavigationSession: NSObject, ObservableObject {
     @Published public private(set) var previewFrame: CGImage?
     @Published public private(set) var errorText: String?
     @Published public private(set) var isBackgroundMode = false
+    @Published public private(set) var keepAliveError: String?
 
     public var transport: ProjectionTransport?
     /// 是否开启语音播报。
@@ -124,7 +125,10 @@ public final class NavigationSession: NSObject, ObservableObject {
             do {
                 try keepAlive.start()
                 isBackgroundMode = true
+                keepAliveError = nil
             } catch {
+                isBackgroundMode = false
+                keepAliveError = error.localizedDescription
                 errorText = error.localizedDescription
             }
         }

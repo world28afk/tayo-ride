@@ -29,7 +29,16 @@ public enum APIEndpoint {
     public static let firmwareList = "/pkeapp/gx/pke/version/getFirmWareList/redis"
     public static let firmwareByID = "/pkeapp/gx/pke/version/getFirmwareByID"
     public static let instrumentList = "/pkeapp/gx/pke/version/getInstrumentList"
-    public static let fileBaseURL = "/pkeapp/file/baseUrl"    // 升级预约
+    public static let fileBaseURL = "/pkeapp/file/baseUrl"
+
+    /// 固件列表/历史都是路径参数：`.../getFirmWareList/redis/{pkeCode}`。
+    public static func firmwareListPath(pkeCode: String) -> String {
+        "\(firmwareList)/\(pkeCode)"
+    }
+
+    public static func firmwareHistoryPath(pkeCode: String) -> String {
+        "\(firmwareHistory)/\(pkeCode)"
+    }    // 升级预约
     public static let bookUpgradeTime = "/pkeapp/gx/pke/version/pushtime/bookUpgradeTime"
     public static let cancelBookUpgradeTime = "/pkeapp/gx/pke/version/pushtime/cancelBookUpgradeTime"
     public static let getBookUpgradeTime = "/pkeapp/gx/pke/version/pushtime/getBookUpgradeTime"

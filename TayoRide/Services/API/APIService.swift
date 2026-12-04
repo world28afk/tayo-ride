@@ -189,23 +189,93 @@ public final class APIService: ObservableObject {
 
     // MARK: - 固件
 
-    /// 当前车型可升级固件。
-    public func loadFirmwareList(pkeCode: String) async throws -> [FirmwareItem] {
-        let json = try await client.get(path: APIEndpoint.firmwareList, query: ["pkeCode": pkeCode])
-        return Self.mapFirmware(json)
+    /// 当前车型可升级固件（分组）。
+    public func loadFirmwareGroups(pkeCode: String) async throws -> [FirmwareGroup] {
+        let json = try await client.get(
+            path: APIEndpoint.firmwareListPath(pkeCode: pkeCode),
+            query: ["pkeCode": pkeCode]
+        )
+        return try await mapGroups(json)
     }
 
-    /// 仪表固件版本列表（`firmware` 为固件类型编号）。
-    public func loadInstrumentFirmware(itemCode: String, firmware: Int) async throws -> [FirmwareItem] {
+    /// 当前车型历史固件（分组）。
+    public func loadFirmwareHistoryGroups(pkeCode: String) async throws -> [FirmwareGroup] {
         let json = try await client.get(
-            path: APIEndpoint.instrumentList,
-            query: ["firmware": String(firmware), "itemCode": itemCode]
+            path: APIEndpoint.firmwareHistoryPath(pkeCode: pkeCode),
+            query: ["pkeCode": pkeCode]
         )
+        return try await mapGroups(json)
+    }
+
+    /// 仪表固件：需要扫仪表二维码得到 `machinetype`，再按机型查询。
+    public func loadInstrumentFirmware(machineType: String, itemCode: String?) async throws -> [FirmwareItem] {
+        var query = ["firmware": machineType]
+        if let itemCode, !itemCode.isEmpty { query["itemCode"] = itemCode }
+        let json = try await client.get(path: APIEndpoint.instrumentList, query: query)
         let data = json.object("data") ?? json
-        let items = data.array("firmwareVersionList", "list")
-        return items.enumerated().compactMap { index, item in
-            Self.mapFirmwareItem(item, fallbackID: "\(firmware)-\(index)", type: FirmwareType.from(firmware: firmware))
+        let base = try await ensureFilePaths().firmwarePath
+        return data.array("firmwareVersionList", "list").enumerated().compactMap { index, item in
+            mapFirmwareItem(item, fallbackID: "inst-\(index)", type: .dashboard, typeName: "仪表固件", base: base)
         }
+    }
+
+    private func mapGroups(_ json: JSONObject) async throws -> [FirmwareGroup] {
+        let base = try await ensureFilePaths().firmwarePath
+        let groups = json.array("data", "list")
+        return groups.compactMap { group in
+            let typeName = group.string("firmWareType", "typeName", "type") ?? "固件"
+            let versions = group.array("firmwareVersionList").enumerated().compactMap { index, item in
+                mapFirmwareItem(
+                    item,
+                    fallbackID: "\(typeName)-\(index)",
+                    type: FirmwareType.from(rawType: typeName),
+                    typeName: typeName,
+                    base: base
+                )
+            }
+            guard !versions.isEmpty || group.bool("isShow") == true else { return nil }
+            return FirmwareGroup(
+                typeName: typeName,
+                isShow: group.bool("isShow") ?? false,
+                currentVersion: group.string("currentVersionCode", "currentVersion"),
+                versions: versions
+            )
+        }
+    }
+
+    private func ensureFilePaths() async throws -> FilePaths {
+        if let filePaths { return filePaths }
+        return try await loadFilePaths()
+    }
+
+    static func mapFirmwareItem(
+        _ item: JSONObject,
+        fallbackID: String,
+        type: FirmwareType,
+        typeName: String,
+        base: String
+    ) -> FirmwareItem? {
+        let fileName = item.string("firmware", "firmwarePath", "url", "downloadUrl")
+        guard item.string("versionName", "version", "name") != nil || fileName != nil else { return nil }
+        let url: URL? = {
+            guard let fileName else { return nil }
+            if fileName.hasPrefix("http") { return URL(string: fileName) }
+            return URL(string: base + fileName)
+        }()
+        return FirmwareItem(
+            id: item.string("id", "firmwareID", "versionCode") ?? fallbackID,
+            name: item.string("versionName", "name") ?? fileName ?? "固件",
+            versionName: item.string("versionName", "version", "name") ?? "-",
+            versionCode: item.int("versionCode"),
+            type: type,
+            typeName: typeName,
+            modelCode: item.string("itemCode", "modelCode"),
+            downloadURL: url,
+            crc32: item.string("crc32", "crcCode", "checksum"),
+            fileSize: item.double("fileSize", "size").map { Int64($0) },
+            releaseNotes: item.string("versionDescr", "descr", "remark", "description"),
+            createdAt: item.string("createTime", "createdAt", "updateTime").flatMap(ISO8601.date(from:))
+        )
     }
 
     // MARK: - 轨迹
@@ -331,34 +401,4 @@ public final class APIService: ObservableObject {
     }
 
     // MARK: - 映射
-
-    static func mapFirmware(_ json: JSONObject) -> [FirmwareItem] {
-        let items = json.array("data", "list", "firmwareList", "rows")
-        return items.enumerated().compactMap { index, item in
-            // 服务端出错时会返回 `data:{}`，这里过滤掉空条目，避免出现「什么信息都没有的固件」。
-            guard item.string("versionName", "version", "name", "firmware", "firmwarePath") != nil else {
-                return nil
-            }
-            return mapFirmwareItem(item, fallbackID: "fw-\(index)", type: nil)
-        }
-    }
-
-    static func mapFirmwareItem(_ item: JSONObject, fallbackID: String, type: FirmwareType?) -> FirmwareItem? {
-        let id = item.string("firmwareID", "id", "firmwareId", "versionCode") ?? fallbackID
-        let urlString = item.string("firmware", "firmwarePath", "url", "downloadUrl")
-        let resolvedType = type ?? FirmwareType.from(rawType: item.string("iType", "type", "firmwareType"))
-        return FirmwareItem(
-            id: id,
-            name: item.string("name", "versionName", "firmwareName") ?? "固件",
-            versionName: item.string("versionName", "version", "name") ?? "-",
-            versionCode: item.int("versionCode", "version"),
-            type: resolvedType,
-            modelCode: item.string("itemCode", "modelCode", "carModel"),
-            downloadURL: urlString.flatMap(URL.init(string:)),
-            crc32: item.string("crc32", "crcCode", "checksum"),
-            fileSize: item.double("fileSize", "size").map { Int64($0) },
-            releaseNotes: item.string("versionDescr", "descr", "remark", "description"),
-            createdAt: item.string("createTime", "createdAt", "updateTime").flatMap(ISO8601.date(from:))
-        )
-    }
 }

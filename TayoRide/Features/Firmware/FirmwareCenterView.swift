@@ -17,11 +17,11 @@ struct FirmwareCenterView: View {
                     Card {
                         Text(errorText)
                             .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Palette.danger)
+                            .foregroundStyle(Theme.Palette.textSecondary)
                     }
                 }
 
-                latestSection
+                firmwareSection
                 historyEntries
                 customFirmware
             }
@@ -51,10 +51,10 @@ struct FirmwareCenterView: View {
         }
     }
 
-    private var latestSection: some View {
+    private var firmwareSection: some View {
         VStack(spacing: Theme.Spacing.sm) {
             SectionHeader("当前车型", subtitle: vehicle?.modelName ?? "未选择车辆")
-            if model.isLoading && model.latest.isEmpty {
+            if model.isLoading && model.groups.isEmpty {
                 Card {
                     HStack {
                         ProgressView()
@@ -63,74 +63,84 @@ struct FirmwareCenterView: View {
                             .foregroundStyle(Theme.Palette.textSecondary)
                     }
                 }
-            } else if model.latest.isEmpty {
+            } else if model.groups.isEmpty {
                 Card {
                     EmptyStateView(
                         systemImage: "arrow.down.circle",
-                        title: "暂无固件信息",
-                        message: "请确认已登录并绑定车辆。"
+                        title: "暂无可用固件",
+                        message: model.errorText ?? "该车型暂未发布固件。"
                     )
                 }
             } else {
-                ForEach(model.latest) { item in
-                    NavigationLink {
-                        FirmwareDetailView(item: item)
-                            .environmentObject(env)
-                    } label: {
-                        firmwareRow(item)
+                ForEach(model.groups) { group in
+                    Card {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            HStack {
+                                Text(group.typeName)
+                                    .font(Theme.Font.headline)
+                                    .foregroundStyle(Theme.Palette.textPrimary)
+                                Spacer()
+                                if let current = group.currentVersion, !current.isEmpty {
+                                    Text("当前 \(current)")
+                                        .font(Theme.Font.caption)
+                                        .foregroundStyle(Theme.Palette.textSecondary)
+                                }
+                            }
+                            ForEach(group.versions) { item in
+                                NavigationLink {
+                                    FirmwareDetailView(item: item).environmentObject(env)
+                                } label: {
+                                    versionRow(item)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
     }
 
-    private func firmwareRow(_ item: FirmwareItem) -> some View {
-        Card {
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: icon(for: item.type))
-                    .font(.system(size: 22))
-                    .foregroundStyle(Theme.Palette.accent)
-                    .frame(width: 32)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(item.type.displayName)固件")
-                        .font(Theme.Font.headline)
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                    Text("当前版本 \(item.displayVersion)")
+    private func versionRow(_ item: FirmwareItem) -> some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Image(systemName: "arrow.down.circle")
+                .foregroundStyle(Theme.Palette.accent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.versionName)
+                    .font(Theme.Font.body)
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                    .lineLimit(1)
+                if let notes = item.releaseNotes, !notes.isEmpty {
+                    Text(notes)
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
+                        .lineLimit(1)
                 }
-                Spacer()
-                StatusPill(item.type == .dashboard ? "可刷写" : "OTA", color: Theme.Palette.accent)
+            }
+            Spacer()
+            if let crc = item.crc32, !crc.isEmpty {
+                Text(crc.prefix(8))
+                    .font(Theme.Font.mono)
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
         }
+        .padding(.vertical, 4)
     }
 
     private var historyEntries: some View {
         VStack(spacing: Theme.Spacing.sm) {
             SectionHeader("历史版本", subtitle: "全部可下载固件")
-
             NavigationLink {
-                FirmwareHistoryView(mode: .dashboardOnly)
-                    .environmentObject(env)
+                FirmwareHistoryView(mode: .dashboardOnly).environmentObject(env)
             } label: {
-                entryRow(
-                    title: "仪表历史固件",
-                    subtitle: "当前车型全部仪表固件",
-                    systemImage: "rectangle.on.rectangle.angled"
-                )
+                entryRow(title: "仪表历史固件", subtitle: "当前车型仪表固件", systemImage: "rectangle.on.rectangle.angled")
             }
             .buttonStyle(.plain)
 
             NavigationLink {
-                FirmwareHistoryView(mode: .all)
-                    .environmentObject(env)
+                FirmwareHistoryView(mode: .all).environmentObject(env)
             } label: {
-                entryRow(
-                    title: "全部历史固件",
-                    subtitle: "仪表 / ECU / PKE",
-                    systemImage: "shippingbox"
-                )
+                entryRow(title: "全部历史固件", subtitle: "电子 / TCS / 仪表等", systemImage: "shippingbox")
             }
             .buttonStyle(.plain)
         }
@@ -161,10 +171,10 @@ struct FirmwareCenterView: View {
 
     private var customFirmware: some View {
         VStack(spacing: Theme.Spacing.sm) {
-            SectionHeader("自定义固件", subtitle: "从「文件」导入仪表固件包")
+            SectionHeader("自定义固件", subtitle: "从「文件」导入固件包")
             Card {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text("支持导入官方固件包或自行编译的仪表固件。刷写前会校验大小与 CRC32。")
+                    Text("支持导入官方固件包或自行编译的固件。刷写前会校验大小与 CRC32。")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
                     SecondaryButton("选择固件文件", systemImage: "doc.badge.plus") {
@@ -175,18 +185,9 @@ struct FirmwareCenterView: View {
         }
     }
 
-    private func icon(for type: FirmwareType) -> String {
-        switch type {
-        case .dashboard: return "rectangle.on.rectangle.angled"
-        case .ecu: return "cpu"
-        case .pke: return "key.fill"
-        case .other: return "shippingbox"
-        }
-    }
-
     private func load() async {
         guard let vehicle else { return }
-        await model.load(api: env.api, pkeCode: vehicle.pkeCode, itemCode: vehicle.modelCode, modelCode: vehicle.modelCode)
+        await model.load(api: env.api, pkeCode: vehicle.pkeCode)
     }
 }
 
