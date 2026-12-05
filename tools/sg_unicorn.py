@@ -62,6 +62,7 @@ class Emu:
         self.msg_count = 0
         self.call_count = 0
         self.trace = os.environ.get('SG_TRACE') == '1'
+        self.native_imps = {'getInitConfig:withAppPath:': 0x10491d024}
         self.tmpdir = os.path.join(os.environ.get('TEMP', '/tmp'), 'tayo_sg')
         try:
             os.makedirs(self.tmpdir, exist_ok=True)
@@ -230,6 +231,18 @@ class Emu:
         args = [uc.reg_read(r) for r in (
             UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2, UC_ARM64_REG_X3,
             UC_ARM64_REG_X4, UC_ARM64_REG_X5, UC_ARM64_REG_X6, UC_ARM64_REG_X7)]
+        # Some selectors are better served by running the real ObjC IMP than by
+        # the Python approximations below (notably getInitConfig:, which drives
+        # the LVM/datastore configuration). Redirect objc_msgSend to the IMP.
+        if name in ('_objc_msgSend', '_objc_msgSendSuper2'):
+            try:
+                selname = self.cstr(args[1])
+            except Exception:
+                selname = ''
+            imp = getattr(self, 'native_imps', {}).get(selname)
+            if imp:
+                uc.reg_write(UC_ARM64_REG_PC, imp)
+                return
         ret = self.dispatch(name, args)
         uc.reg_write(UC_ARM64_REG_X0, ret & 0xFFFFFFFFFFFFFFFF)
         uc.reg_write(UC_ARM64_REG_PC, lr)
@@ -281,6 +294,23 @@ class Emu:
             return (t, p)
         except Exception:
             return (0, 0)
+
+    def argstr(self, a):
+        """Decode an ObjC string argument (object), a CFString, or a raw C string."""
+        if a == 0:
+            return ''
+        t, p = self.obj(a)
+        if t == 2:
+            return self.cstr(p)
+        # CFString constant: {isa=0, flags, data_ptr, length}
+        try:
+            isa, flags = struct.unpack('<QQ', self.uc.mem_read(a, 16))
+            ptr, ln = struct.unpack('<QQ', self.uc.mem_read(a + 16, 16))
+            if 0x100000000 <= ptr < 0x110000000 and 0 < ln < 4096:
+                return self.cstr(ptr, maxlen=ln + 1)
+        except Exception:
+            pass
+        return self.cstr(a)
 
     def new_string(self, s):
         return self.new_obj(2, self.cstring(s))
@@ -597,7 +627,7 @@ class Emu:
         if sel == 'hasSuffix:':
             t, p = self.obj(recv)
             s = self.cstr(p) if t == 2 else ''
-            suffix = self.cstr(args[0]) if args else ''
+            suffix = self.argstr(args[0]) if args else ''
             return 1 if s.endswith(suffix) else 0
         if sel == 'length':
             t, p = self.obj(recv)
@@ -614,11 +644,14 @@ class Emu:
             return self.hashmap_override
         if sel == 'objectForKey:':
             t, p = self.obj(recv)
+            want = self.argstr(args[0]) if args else ''
             if t == 4:
                 n = struct.unpack('<Q', self.uc.mem_read(p, 8))[0]
                 for i in range(n):
                     k, v = struct.unpack('<QQ', self.uc.mem_read(p + 8 + i * 16, 16))
-                    if self.cstr(k) == self.cstr(args[0]):
+                    kt, kp = self.obj(k)
+                    ks = self.cstr(kp) if kt == 2 else self.cstr(k)
+                    if ks == want:
                         return v
             return 0
         if sel == 'isKindOfClass:':
@@ -684,16 +717,30 @@ class Emu:
         if sel == 'isEqualToString:':
             t, p = self.obj(recv)
             s = self.cstr(p) if t == 2 else ''
-            return 1 if s == self.cstr(args[0]) else 0
+            return 1 if s == (self.argstr(args[0]) if args else '') else 0
         if sel == 'fileExistsAtPath:':
-            path = self.cstr(args[0]) if args else ''
+            path = self.argstr(args[0]) if args else ''
             if os.environ.get('SG_MSGS') == '1' or os.environ.get('SG_LOG') == '1':
                 print('  fileExistsAtPath(%r)' % path)
             return 1 if path and os.path.exists(path) else 0
+        if sel in ('stringWithContentsOfFile:encoding:error:', 'stringWithContentsOfFile:usedEncoding:error:'):
+            path = self.argstr(args[0]) if args else ''
+            try:
+                data = open(path, 'rb').read()
+            except Exception:
+                return 0
+            return self.new_string(data.decode('utf-8', 'replace'))
+        if sel in ('dataWithContentsOfFile:', 'dataWithContentsOfFile:options:error:'):
+            path = self.argstr(args[0]) if args else ''
+            try:
+                data = open(path, 'rb').read()
+            except Exception:
+                return 0
+            return self.new_data(data)
         if sel == 'stringByAppendingPathComponent:':
             t, p = self.obj(recv)
             s = self.cstr(p) if t == 2 else ''
-            return self.new_string(s + '/' + self.cstr(args[0]))
+            return self.new_string(s + '/' + (self.argstr(args[0]) if args else ''))
         if sel == 'stringWithFormat:':
             return self.new_string('')
         if sel in ('retain', 'autorelease', 'copy', 'mutableCopy'):
