@@ -62,6 +62,11 @@ class Emu:
         self.msg_count = 0
         self.call_count = 0
         self.trace = os.environ.get('SG_TRACE') == '1'
+        self.tmpdir = os.path.join(os.environ.get('TEMP', '/tmp'), 'tayo_sg')
+        try:
+            os.makedirs(self.tmpdir, exist_ok=True)
+        except Exception:
+            pass
         self._map_segments()
         self._map_regions()
         self._bind_imports()
@@ -356,7 +361,10 @@ class Emu:
             a = self.cstr(args[0])
             b = self.cstr(args[1])
             if os.environ.get('SG_LOG') == '1':
-                print('  strcmp(%#x=%r, %#x=%r)' % (args[0], a[:80], args[1], b[:80]))
+                try:
+                    print('  strcmp(%#x=%r, %#x=%r)' % (args[0], a[:80], args[1], b[:80]))
+                except Exception:
+                    print('  strcmp(%#x, %#x)' % (args[0], args[1]))
             if name == '_strncmp':
                 a, b = a[:args[2]], b[:args[2]]
             return 0 if a == b else (1 if a > b else -1)
@@ -379,19 +387,136 @@ class Emu:
             path = self.cstr(args[0])
             mode = self.cstr(args[1])
             if os.environ.get('SG_LOG') == '1':
-                print('  fopen(%r, %r)' % (path, mode))
+                print('  fopen(%r, %r) lr=%#x' % (path, mode, self.uc.reg_read(UC_ARM64_REG_LR)))
+            pymode = 'rb'
+            if 'w' in mode:
+                pymode = 'wb'
+            elif 'a' in mode:
+                pymode = 'ab'
+            elif '+' in mode:
+                pymode = 'r+b' if 'r' in mode else 'w+b'
             try:
-                f = open(path, 'rb')
+                if 'w' in mode or 'a' in mode or '+' in mode:
+                    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+                f = open(path, pymode)
             except Exception:
                 return 0
             h = 0x600000000 + len(self.files) * 0x1000
             self.files[h] = f
             return h
+        if name == '_NSTemporaryDirectory':
+            return self.new_string(self.tmpdir)
+        if name == '_confstr':
+            name_id, buf, ln = args[0], args[1], args[2]
+            val = (self.tmpdir + '\0').encode()
+            if buf and ln:
+                self.write(buf, val[:ln])
+            return len(val)
+        if name == '_getenv':
+            key = self.cstr(args[0])
+            if key in ('TMPDIR', 'TMP', 'TEMP'):
+                return self.cstring(self.tmpdir)
+            if key == 'HOME':
+                return self.cstring(self.tmpdir)
+            return 0
         if name == '_fclose':
             f = self.files.pop(args[0], None)
             if f:
                 f.close()
             return 0
+        # --- POSIX file API used by SG to load key material / bytecode ---
+        if name in ('_open', '_openat'):
+            if name == '_open':
+                path, flags = self.cstr(args[0]), args[1]
+            else:
+                path, flags = self.cstr(args[1]), args[2]
+            if os.environ.get('SG_LOG') == '1':
+                print('  open(%r, %#x)' % (path, flags))
+            try:
+                f = open(path, 'rb')
+            except Exception:
+                return -1
+            fd = 100 + len(self.files)
+            self.files[fd] = f
+            return fd
+        if name == '_read':
+            fd, buf, n = args[0], args[1], args[2]
+            f = self.files.get(fd)
+            if not f:
+                return -1
+            data = f.read(n)
+            if data:
+                self.write(buf, data)
+            return len(data)
+        if name == '_pread':
+            fd, buf, n, off = args[0], args[1], args[2], args[3]
+            f = self.files.get(fd)
+            if not f:
+                return -1
+            cur = f.tell()
+            f.seek(off)
+            data = f.read(n)
+            f.seek(cur)
+            if data:
+                self.write(buf, data)
+            return len(data)
+        if name == '_close':
+            f = self.files.pop(args[0], None)
+            if f:
+                f.close()
+            return 0
+        if name == '_lseek':
+            f = self.files.get(args[0])
+            if not f:
+                return -1
+            whence = args[2]
+            if whence == 0:
+                f.seek(args[1])
+            elif whence == 1:
+                f.seek(args[1], 1)
+            else:
+                f.seek(args[1], 2)
+            return f.tell()
+        if name in ('_fstat', '_fstat64', '_stat', '_stat64'):
+            if name.startswith('_fstat'):
+                fd, st = args[0], args[1]
+                f = self.files.get(fd)
+            else:
+                path = self.cstr(args[0])
+                st = args[1]
+                try:
+                    f = open(path, 'rb')
+                except Exception:
+                    f = None
+            size = 0
+            if f:
+                cur = f.tell()
+                f.seek(0, 2)
+                size = f.tell()
+                f.seek(cur)
+            self.write(st, bytes(0x90))
+            self.write(st + 0x60, struct.pack('<Q', size))  # st_size
+            return 0
+        if name == '_mmap':
+            addr, length, prot, flags, fd, off = args[:6]
+            f = self.files.get(fd)
+            if f is None:
+                return 0xFFFFFFFFFFFFFFFF  # MAP_FAILED
+            cur = f.tell()
+            f.seek(off)
+            data = f.read(length)
+            f.seek(cur)
+            p = self.alloc(bytes(length))
+            if data:
+                self.write(p, data)
+            if os.environ.get('SG_LOG') == '1':
+                print('  mmap(fd=%d, len=%d, off=%d) -> %#x' % (fd, length, off, p))
+            return p
+        if name == '_munmap':
+            return 0
+        if name == '_access':
+            path = self.cstr(args[0])
+            return 0 if os.path.exists(path) else -1
         if name == '_fread':
             f = self.files.get(args[3])
             if not f:
