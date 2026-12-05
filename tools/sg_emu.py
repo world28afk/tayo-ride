@@ -223,9 +223,35 @@ class Emu(object):
 
     def opv(self, op):
         if op.type == ARM64_OP_REG:
-            return self.opv_reg(op.reg)
+            v = self.opv_reg(op.reg)
+            sh = getattr(op, 'shift', None)
+            if sh is not None and getattr(sh, 'value', 0) and not is_sym(v):
+                t = getattr(sh, 'type', 0)
+                n = sh.value
+                if t == 1:
+                    v = (v << n) & 0xffffffffffffffff
+                elif t == 3:
+                    v >>= n
+                elif t == 4:
+                    v = (v >> n) if v < (1 << 63) else ((v - (1 << 64)) >> n) & 0xffffffffffffffff
+                elif t == 5:
+                    v = ((v >> n) | (v << (64 - n))) & 0xffffffffffffffff
+            return v
         if op.type == ARM64_OP_IMM:
-            return op.imm & 0xffffffffffffffff
+            v = op.imm & 0xffffffffffffffff
+            sh = getattr(op, 'shift', None)
+            if sh is not None and getattr(sh, 'value', 0):
+                t = getattr(sh, 'type', 0)
+                n = sh.value
+                if t == 1:      # LSL
+                    v = (v << n) & 0xffffffffffffffff
+                elif t == 3:    # LSR
+                    v >>= n
+                elif t == 4:    # ASR
+                    v = (v >> n) if v < (1 << 63) else ((v - (1 << 64)) >> n) & 0xffffffffffffffff
+                elif t == 5:    # ROR
+                    v = ((v >> n) | (v << (64 - n))) & 0xffffffffffffffff
+            return v
         if op.type == ARM64_OP_MEM:
             base = self.opv_reg(op.mem.base)
             idx = self.opv_reg(op.mem.index)
@@ -320,20 +346,22 @@ class Emu(object):
         if m == 'mov':
             self.setreg(ops[0].reg, self.opv(ops[1]))
         elif m in ('movz', 'movn'):
-            v = self.opv(ops[1])
-            if len(ops) > 2 and ops[2].type == ARM64_OP_IMM:
-                v = (v & 0xffff) << ops[2].imm
+            v = ops[1].imm & 0xffff
+            sh = getattr(ops[1], 'shift', None)
+            shv = getattr(sh, 'value', 0) if sh is not None else 0
+            v = v << shv
             if m == 'movn':
                 v = (~v) & 0xffffffffffffffff
             self.setreg(ops[0].reg, v)
         elif m == 'movk':
-            v = self.opv(ops[0])
-            imm = self.opv(ops[1]) & 0xffff
-            sh = ops[2].imm if len(ops) > 2 else 0
+            v = self.opv_reg(ops[0].reg)
+            imm = ops[1].imm & 0xffff
+            sh = getattr(ops[1], 'shift', None)
+            shv = getattr(sh, 'value', 0) if sh is not None else 0
             if is_sym(v):
                 self.setreg(ops[0].reg, v)
             else:
-                v = (v & ~(0xffff << sh)) | (imm << sh)
+                v = (v & ~(0xffff << shv)) | (imm << shv)
                 self.setreg(ops[0].reg, v)
         elif m in ('add', 'adds', 'sub', 'subs'):
             a = self.opv(ops[1])
@@ -417,10 +445,29 @@ class Emu(object):
             a = self.opv(ops[1])
             b = self.opv(ops[2])
             c = self.opv(ops[3]) if len(ops) > 3 else 0
+            if is_sym(a) or is_sym(b) or is_sym(c):
+                self.setreg(ops[0].reg, Sym('mul(%s,%s)+%s' % (fmt(a), fmt(b), fmt(c))))
+            else:
+                v = (a * b + c) if m == 'madd' else ((a * b - c) if m == 'mul' else (c - a * b))
+                self.setreg(ops[0].reg, v & 0xffffffffffffffff)
+        elif m in ('umull', 'smull', 'umaddl', 'smaddl', 'umsubl'):
+            a = self.opv(ops[1])
+            b = self.opv(ops[2])
+            c = self.opv(ops[3]) if len(ops) > 3 else 0
             if is_sym(a) or is_sym(b):
                 self.setreg(ops[0].reg, Sym('mul(%s,%s)' % (fmt(a), fmt(b))))
             else:
-                self.setreg(ops[0].reg, (a * b + (c if m == 'madd' else -c)) & 0xffffffffffffffff)
+                wa = a & 0xffffffff
+                wb = b & 0xffffffff
+                if m.startswith('s'):
+                    if wa >> 31:
+                        wa -= 1 << 32
+                    if wb >> 31:
+                        wb -= 1 << 32
+                v = wa * wb
+                if m.endswith('l'):
+                    v += c
+                self.setreg(ops[0].reg, v & 0xffffffffffffffff)
         elif m == 'adr':
             self.setreg(ops[0].reg, self.opv(ops[1]))
         elif m == 'adrp':
@@ -659,9 +706,10 @@ def main():
                 if a:
                     print('        a%d  =%s' % (i, fmt(a)))
         else:
+            print('        x0  =%s' % fmt(self_))
             for i, a in enumerate(args):
                 if a:
-                    print('        x%d  =%s' % (i, fmt(a)))
+                    print('        x%d  =%s' % (i + 1, fmt(a)))
 
 
 if __name__ == '__main__':
