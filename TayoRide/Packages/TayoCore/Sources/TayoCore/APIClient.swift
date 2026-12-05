@@ -10,6 +10,8 @@ public enum APIEndpoint {
     public static let stagingBaseURL = URL(string: "https://www.ifino.com:8081/zontespkeapp/api")!
     /// 商城/服务网点走独立域名，但同样接受业务 token。
     public static let mallBaseURL = URL(string: "https://m.zontes.com/zontespkeapp/api")!
+    /// 商城 Web 登录通道（sys=212，仅需账号密码，无需 SecurityGuard 签名）。
+    public static let mallWebBaseURL = URL(string: "https://m.zontes.com/zontesapp/api")!
 
     /// 登录（OAuth2 password grant）
     public static let token = "/auth/oauth2/token"
@@ -201,7 +203,8 @@ public final class APIClient {
         let previousToken = token
         var best: LoginSession?
         var lastError: Error?
-        let systems = ["209", "212", "210", "211", "213", "208", "214", "215", "216", "217", "218", "200", "201"]
+        // sys=212（商城 Web 通道）只需账号密码，优先尝试；sys=209 车辆通道需要 App 签名。
+        let systems = ["212", "209", "210", "211", "213", "208", "214", "215", "216", "217", "218", "200", "201"]
         for sys in systems {
             let forms: [LoginCredential] = sys == "209" ? [.md5, .plain] : [.plain, .md5]
             for form in forms {
@@ -249,7 +252,9 @@ public final class APIClient {
         sys: String,
         credential: LoginCredential
     ) async throws -> LoginSession {
-        var request = URLRequest(url: url(for: APIEndpoint.token))
+        // sys=212 走商城 Web 通道（仅账号密码即可，无需 SecurityGuard 签名）。
+        let loginBase: URL? = sys == "212" ? APIEndpoint.mallWebBaseURL : nil
+        var request = URLRequest(url: url(for: APIEndpoint.token, baseURL: loginBase))
         request.httpMethod = "POST"
         request.timeoutInterval = configuration.timeout
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
