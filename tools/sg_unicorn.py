@@ -419,6 +419,44 @@ class Emu:
             if key == 'HOME':
                 return self.cstring(self.tmpdir)
             return 0
+        if name == '_gettimeofday':
+            import time as _t
+            tv, tz = args[0], args[1]
+            if tv:
+                now = _t.time()
+                self.write(tv, struct.pack('<QQ', int(now), int((now % 1) * 1e6)))
+            return 0
+        if name == '_getpid':
+            return 4242
+        if name == '_srand48':
+            self.rng = int(args[0]) & 0xFFFFFFFF
+            return 0
+        if name == '_srand':
+            self.rng = int(args[0]) & 0xFFFFFFFF
+            return 0
+        if name == '_rand':
+            self.rng = getattr(self, 'rng', 1)
+            self.rng = (self.rng * 1103515245 + 12345) & 0x7FFFFFFF
+            return self.rng
+        if name in ('_lrand48', '_random'):
+            import random as _r
+            self.rng = getattr(self, 'rng', 1)
+            self.rng = (self.rng * 1103515245 + 12345) & 0x7FFFFFFF
+            return self.rng
+        if name == '_arc4random':
+            import random as _r
+            return _r.getrandbits(32)
+        if name == '_arc4random_buf':
+            import random as _r
+            n = args[1]
+            self.write(args[0], bytes(_r.getrandbits(8) for _ in range(n)))
+            return 0
+        if name == '_time':
+            import time as _t
+            now = int(_t.time())
+            if args[0]:
+                self.write(args[0], struct.pack('<Q', now))
+            return now
         if name == '_fclose':
             f = self.files.pop(args[0], None)
             if f:
