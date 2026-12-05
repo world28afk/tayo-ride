@@ -626,8 +626,15 @@ class Emu:
         if sel == 'getApplicaitonFilePath':
             return self.new_string(APPDIR)
         if sel == 'getInitConfig:withAppPath:':
-            # 真实实现返回 mPaaS 初始化配置路径（字符串），不是字典。
-            return self.new_string(APPDIR)
+            # real IMP 0x10491d024: builds config path, checks fileExistsAtPath:
+            config = self.cstr(args[0]) if args else ''
+            apppath = self.cstr(args[1]) if len(args) > 1 else ''
+            cand = os.path.join(apppath, config) if config else apppath
+            if os.environ.get('SG_MSGS') == '1':
+                print('  getInitConfig(%r, %r) -> %r exists=%s' % (config, apppath, cand, os.path.exists(cand)))
+            if cand and os.path.exists(cand):
+                return self.new_string(cand)
+            return 0
         if sel == 'cStringUsingEncoding:':
             t, p = self.obj(recv)
             if t == 2:
@@ -640,6 +647,11 @@ class Emu:
             t, p = self.obj(recv)
             s = self.cstr(p) if t == 2 else ''
             return 1 if s == self.cstr(args[0]) else 0
+        if sel == 'fileExistsAtPath:':
+            path = self.cstr(args[0]) if args else ''
+            if os.environ.get('SG_MSGS') == '1' or os.environ.get('SG_LOG') == '1':
+                print('  fileExistsAtPath(%r)' % path)
+            return 1 if path and os.path.exists(path) else 0
         if sel == 'stringByAppendingPathComponent:':
             t, p = self.obj(recv)
             s = self.cstr(p) if t == 2 else ''
