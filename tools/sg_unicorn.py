@@ -183,6 +183,18 @@ class Emu:
                         print('   [x%d] %#x:' % (i, a), bytes(uc.mem_read(a, 32)).hex())
                     except Exception:
                         pass
+            if os.environ.get('SG_FOLLOW') == '1':
+                try:
+                    words = struct.unpack('<8Q', uc.mem_read(regs[0], 64))
+                    for w in words[1:6]:
+                        if 0x100000000 <= w < 0x800000000:
+                            try:
+                                b = bytes(uc.mem_read(w, 32))
+                                print('   -> %#x: %s  %r' % (w, b.hex(), b[:16]))
+                            except Exception:
+                                pass
+                except Exception:
+                    pass
 
     def _on_code(self, uc, address, size, user):
         if self.msg_count < 4000:
