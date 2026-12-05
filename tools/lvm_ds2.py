@@ -15,7 +15,7 @@ def vm2off(a):
 
 def analyze(start, label):
     fo = vm2off(start)
-    magic, a, b, length, namelen, x = struct.unpack_from('<IIHHIH', data, fo)
+    magic, a, b, length, namelen, x = struct.unpack_from('<IIHIHH', data, fo)
     name = data[fo + 0x12:fo + 0x12 + namelen]
     name = ''.join(chr(c) if 32 <= c < 127 else '.' for c in name)
     print('=== %s @ %#x' % (label, start))
