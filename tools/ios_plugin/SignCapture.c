@@ -129,11 +129,19 @@ static void dump_segment(const char *path, const char *logpath,
             if (match) {
                 unsigned long vmaddr = *(unsigned long *)(base + off + 24);
                 unsigned long vmsize = *(unsigned long *)(base + off + 32);
+                unsigned long filesize = *(unsigned long *)(base + off + 40);
+                /* vmaddr in the load command is unslid; the live address is
+                 * base + (vmaddr - IMAGE_VM_BASE).  Reading vmaddr directly
+                 * dereferences unmapped memory and kills the process. */
+                unsigned long live = base + (vmaddr - IMAGE_VM_BASE);
+                unsigned long len = filesize ? filesize : vmsize;
+                if (len > (64UL << 20)) len = 64UL << 20;
                 char buf[256];
-                snprintf(buf, sizeof buf, "[dump] seg %s vmaddr=%#lx vmsize=%#lx\n",
-                         segname, vmaddr, vmsize);
+                snprintf(buf, sizeof buf,
+                         "[dump] seg %s vmaddr=%#lx live=%#lx len=%#lx\n",
+                         segname, vmaddr, live, len);
                 logline(buf);
-                write_mem_block(path, vmaddr, vmsize);
+                if (len) write_mem_block(path, live, len);
                 return;
             }
         }
@@ -212,8 +220,18 @@ static id hook_algo(id self, SEL _cmd, long type, id signKey, id autoCode, id co
              "[algo] type=%ld key=%s autoCode=%s\n  content=%s\n  sign=%s\n",
              type, ustr(signKey), ustr(autoCode), ustr(content), ustr(r));
     logline(buf);
-    run_probes(self, signKey, autoCode);
-    dump_sg();
+    {
+        /* Only touch SG again / dump memory on a real business sign
+         * (login or API call).  SG also signs short blobs while the app is
+         * still launching; calling back into it there risks a deadlock or a
+         * watchdog kill. */
+        const char *cs = ustr(content);
+        unsigned long clen = cs ? strlen(cs) : 0;
+        if (clen > 64) {
+            run_probes(self, signKey, autoCode);
+            dump_sg();
+        }
+    }
     return r;
 }
 
