@@ -1,0 +1,59 @@
+name: signcapture
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'tools/ios_plugin/**'
+      - '.github/workflows/signcapture.yml'
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: 'Optional: direct URL of the decrypted IPA to inject into'
+        required: false
+        default: ''
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile SignCapture.dylib (arm64, iOS 15+)
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "SDK=$SDK"
+          mkdir -p out
+          xcrun --sdk iphoneos clang -arch arm64 -dynamiclib -O2 \
+            -isysroot "$SDK" -miphoneos-version-min=15.0 \
+            -install_name @executable_path/Frameworks/SignCapture.dylib \
+            -o out/SignCapture.dylib tools/ios_plugin/SignCapture.c
+          lipo -info out/SignCapture.dylib
+          otool -L out/SignCapture.dylib
+          codesign -s - -f out/SignCapture.dylib
+          codesign -dv out/SignCapture.dylib 2>&1 || true
+          shasum -a 256 out/SignCapture.dylib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SignCapture-dylib
+          path: out/SignCapture.dylib
+
+      - name: Inject into IPA (when ipa_url is given)
+        if: ${{ github.event.inputs.ipa_url != '' }}
+        run: |
+          set -euo pipefail
+          curl -L --retry 3 -o base.ipa "${{ github.event.inputs.ipa_url }}"
+          ls -l base.ipa
+          python3 tools/ios_plugin/inject_ipa.py \
+            --src base.ipa \
+            --dylib out/SignCapture.dylib \
+            --out out/com.tayo.msbox_signcapture.ipa
+          python3 tools/ios_plugin/verify_ipa.py out/com.tayo.msbox_signcapture.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event.inputs.ipa_url != '' }}
+        with:
+          name: injected-ipa
+          path: out/com.tayo.msbox_signcapture.ipa
