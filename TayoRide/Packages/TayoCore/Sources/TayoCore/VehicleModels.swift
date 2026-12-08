@@ -160,12 +160,24 @@ public struct VehicleTelemetry: Equatable, Sendable {
 
     /// 云端 `lock` 的语义是 **0 = 关锁（已上锁），1 = 开锁（已解锁）**。
     /// 官方 `observeValueForKeyPath` 里 `*AM,1,1#` 上锁成功会 `setLock:0`。
+    ///
+    /// 注意：`JSONSerialization` 的数字是 `NSNumber`，`NSNumber(0) is Bool` 在 Swift 里会
+    /// 走桥接判断，不能用来区分布尔和数字；否则 `lock=0` 会被当成 `false` 显示“已解锁”。
     public static func lockState(from json: JSONObject) -> Bool? {
-        if let raw = json["lock"] {
-            if raw is Bool { return json.bool("lock") }
-            if let value = json.int("lock") { return value == 0 }
+        guard let raw = json["lock"], !(raw is NSNull) else { return nil }
+        if let number = raw as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return number.boolValue
+            }
+            return number.intValue == 0
         }
-        return json.bool("lock")
+        if let value = raw as? String, let intValue = Int(value) {
+            return intValue == 0
+        }
+        if let string = raw as? String {
+            return ["true", "yes", "y"].contains(string.lowercased())
+        }
+        return nil
     }
 
     public static func from(_ json: JSONObject) -> VehicleTelemetry {

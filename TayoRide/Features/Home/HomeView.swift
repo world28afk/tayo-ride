@@ -237,8 +237,9 @@ struct HomeView: View {
             }
 
             VStack {
-                HStack {
+                HStack(spacing: 6) {
                     Spacer()
+                    StatusPill(lockText, color: lockColor)
                     StatusPill(networkText, color: networkColor)
                 }
                 Spacer()
@@ -331,13 +332,28 @@ struct HomeView: View {
 
     /// `getHomeData.istate`：1 = 车辆在线，0 = 离线。
     private var networkText: String {
-        guard let online = telemetry.isPowerOn else { return "网络未知" }
+        guard let online = telemetry.isOnline ?? telemetry.isPowerOn else { return "网络未知" }
         return online ? "网络在线" : "网络离线"
     }
 
     private var networkColor: Color {
-        guard let online = telemetry.isPowerOn else { return Theme.Palette.textSecondary }
+        guard let online = telemetry.isOnline ?? telemetry.isPowerOn else { return Theme.Palette.textSecondary }
         return online ? Theme.Palette.success : Theme.Palette.warning
+    }
+
+    /// 锁状态以云端 `lock` 为准；BLE / 4G 回包只作为补充。
+    private var effectiveLocked: Bool? {
+        telemetry.isLocked ?? env.ble.lockState ?? env.carSocket.remoteLocked
+    }
+
+    private var lockText: String {
+        guard let locked = effectiveLocked else { return "状态未知" }
+        return locked ? "已上锁" : "已解锁"
+    }
+
+    private var lockColor: Color {
+        guard let locked = effectiveLocked else { return Theme.Palette.textSecondary }
+        return locked ? Theme.Palette.success : Theme.Palette.warning
     }
 
     private var voltageText: String {
