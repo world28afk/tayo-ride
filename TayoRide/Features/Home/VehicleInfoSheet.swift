@@ -1,10 +1,9 @@
 import SwiftUI
 import TayoCore
 
-/// 首页「车辆信息」小模块的详情。
-struct VehicleInfoSheet: View {
+/// 车辆信息（服务页独立入口）。
+struct VehicleInfoView: View {
     @EnvironmentObject private var env: AppEnvironment
-    @Environment(\.dismiss) private var dismiss
 
     @State private var showConnection = false
     @State private var showBind = false
@@ -13,29 +12,22 @@ struct VehicleInfoSheet: View {
     private var vehicle: Vehicle? { env.session.currentVehicle }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: Theme.Spacing.md) {
-                    statusCard
-                    infoCard
-                    actions
-                }
-                .padding(Theme.Spacing.md)
+        ScrollView {
+            VStack(spacing: Theme.Spacing.md) {
+                statusCard
+                infoCard
+                actions
             }
-            .background(Theme.Palette.background.ignoresSafeArea())
-            .navigationTitle("车辆信息")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
-            .sheet(isPresented: $showConnection) {
-                BLEDeviceListView().environmentObject(env)
-            }
-            .sheet(isPresented: $showBind) {
-                ManualBindVehicleView().environmentObject(env)
-            }
+            .padding(Theme.Spacing.md)
+        }
+        .background(Theme.Palette.background.ignoresSafeArea())
+        .navigationTitle("车辆信息")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showConnection) {
+            BLEDeviceListView().environmentObject(env)
+        }
+        .sheet(isPresented: $showBind) {
+            ManualBindVehicleView().environmentObject(env)
         }
     }
 
@@ -127,39 +119,31 @@ struct VehicleInfoSheet: View {
     }
 }
 
-/// 首页「通信日志」小模块的详情。
-struct CommLogSheet: View {
+/// 通信日志（服务页独立入口）。
+struct CommLogView: View {
     @EnvironmentObject private var env: AppEnvironment
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    if env.ble.frameLog.isEmpty {
-                        Text("暂无通信记录。连接车辆后，收发帧会显示在这里。")
-                            .font(Theme.Font.caption)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                if env.ble.frameLog.isEmpty {
+                    Text("暂无通信记录。连接车辆后，收发帧会显示在这里。")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                } else {
+                    ForEach(env.ble.frameLog.indices.reversed(), id: \.self) { index in
+                        Text(env.ble.frameLog[index])
+                            .font(.system(.caption2, design: .monospaced))
                             .foregroundStyle(Theme.Palette.textSecondary)
-                    } else {
-                        ForEach(env.ble.frameLog.indices.reversed(), id: \.self) { index in
-                            Text(env.ble.frameLog[index])
-                                .font(.system(.caption2, design: .monospaced))
-                                .foregroundStyle(Theme.Palette.textSecondary)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(Theme.Spacing.md)
             }
-            .background(Theme.Palette.background.ignoresSafeArea())
-            .navigationTitle("通信日志")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
+            .padding(Theme.Spacing.md)
         }
+        .background(Theme.Palette.background.ignoresSafeArea())
+        .navigationTitle("通信日志")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

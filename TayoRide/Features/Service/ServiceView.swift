@@ -85,6 +85,22 @@ struct ServiceView: View {
     private var vehicleSection: some View {
         VStack(spacing: Theme.Spacing.sm) {
             SectionHeader("车辆服务")
+
+            NavigationLink { VehicleInfoView().environmentObject(env) } label: {
+                row("车辆信息", "车型、PKE、车架号与连接状态", "motorcycle")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink { DigitalKeyView().environmentObject(env) } label: {
+                row("数字钥匙", "已配对钥匙与清钥匙申请", "key.fill")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink { CommLogView().environmentObject(env) } label: {
+                row("通信日志", "BLE 收发帧排查", "antenna.radiowaves.left.and.right")
+            }
+            .buttonStyle(.plain)
+
             NavigationLink { VehicleSettingsView().environmentObject(env) } label: {
                 row("车辆设置", "PKE 设置 · 钥匙检测 · 断电与报警", "slider.horizontal.3")
             }

@@ -1,23 +1,20 @@
 import SwiftUI
+import MapKit
 import TayoCore
 
 /// 首页。结构对齐九号出行：
-/// 顶部车辆选择 → 车辆图片 → 关键指标 → 操作区 → 固件提示 → 导航/轨迹 → 常用功能。
+/// 顶部车辆选择 → 车辆图片 → 快捷操作（电源 / 座桶 / 油箱盖 + 钥匙 / 授权 / 闪灯鸣笛）
+/// → 定位与骑行 → 胎压 / 油耗 / 电压 → 常用功能。
 struct HomeView: View {
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var model = HomeViewModel()
 
-    @State private var showVehicles = false
     @State private var showConnection = false
     @State private var showAuth = false
-    @State private var showLocation = false
-    @State private var showFirmware = false
     @State private var showSettings = false
     @State private var showFaults = false
     @State private var showTracks = false
-    @State private var showVehicleInfo = false
-    @State private var showCommLog = false
-    @State private var showDigitalKey = false
+    @State private var showsTodayRide = false
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
     private var telemetry: VehicleTelemetry { model.snapshot.telemetry }
@@ -28,14 +25,11 @@ struct HomeView: View {
                 VStack(spacing: Theme.Spacing.lg) {
                     topBar
                     vehicleHero
-                    metricRow
-                    actionRow
+                    quickActions
+                    locationRideRow
                     tireVoltageCard
-                    vehicleModules
-                    if model.menu.ota { firmwareBanner }
-                    twoTiles
-                    moreGrid
                     if let error = model.lastError { errorCard(error) }
+                    utilitySection
                 }
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.xxl)
@@ -47,28 +41,6 @@ struct HomeView: View {
             .sheet(isPresented: $showConnection) { BLEDeviceListView().environmentObject(env) }
             .sheet(isPresented: $showAuth) { AuthorizationListView() }
             .sheet(isPresented: $showSettings) { VehicleSettingsView().environmentObject(env) }
-            .sheet(isPresented: $showVehicleInfo) {
-                VehicleInfoSheet()
-                    .environmentObject(env)
-                    .presentationDetents([.medium, .large])
-            }
-            .sheet(isPresented: $showCommLog) {
-                CommLogSheet()
-                    .environmentObject(env)
-                    .presentationDetents([.medium, .large])
-            }
-            .sheet(isPresented: $showDigitalKey) {
-                NavigationStack {
-                    DigitalKeyView().environmentObject(env)
-                }
-            }
-            .navigationDestination(isPresented: $showLocation) {
-                VehicleLocationView(location: model.snapshot.location, vehicleName: vehicle?.displayName ?? "我的摩托车")
-                    .environmentObject(env)
-            }
-            .navigationDestination(isPresented: $showFirmware) {
-                FirmwareCenterView().environmentObject(env)
-            }
             .navigationDestination(isPresented: $showFaults) {
                 FaultCodeView().environmentObject(env)
             }
@@ -256,9 +228,315 @@ struct HomeView: View {
         .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 5)
     }
 
-    // MARK: - 胎压 / 电压（官方 getHomeData 字段）
+    // MARK: - 快捷操作
 
-    /// 首页恢复原布局后保留的实时车况：前/后胎压 + 电瓶电压。
+    /// 上大：左座桶 / 中电源 / 右油箱盖。
+    /// 下小：蓝牙钥匙 / 授权管理 / 闪灯鸣笛。
+    private var quickActions: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            powerPanel
+            utilityBar
+        }
+    }
+
+    private var powerPanel: some View {
+        HStack(alignment: .center, spacing: Theme.Spacing.sm) {
+            sideControl("座桶", icon: "suitcase.fill") { perform(.seat) }
+            powerControl
+                .frame(width: 134)
+            sideControl("油箱盖", icon: "fuelpump.fill") { perform(.fuelTank) }
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, 18)
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
+                .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
+        )
+    }
+
+    private func sideControl(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.accent)
+                    .frame(width: 52, height: 52)
+                    .background(Theme.Palette.accent.opacity(0.10), in: Circle())
+                Text(title)
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var powerControl: some View {
+        if isPoweredOn {
+            Button {
+                perform(.lock)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "power")
+                        .font(.system(size: 16, weight: .bold))
+                    Text("点击关机")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(Theme.Palette.onAccent)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(Theme.Palette.accent, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        } else {
+            PowerSlider(title: "滑动开机") { perform(.unlock) }
+        }
+    }
+
+    private var utilityBar: some View {
+        HStack(spacing: 0) {
+            NavigationLink {
+                BluetoothKeyView().environmentObject(env)
+            } label: {
+                utilityLabel("蓝牙钥匙", icon: "key.fill")
+            }
+            .buttonStyle(.plain)
+
+            utilityDivider
+
+            Button {
+                showAuth = true
+            } label: {
+                utilityLabel("授权管理", icon: "person.badge.key.fill")
+            }
+            .buttonStyle(.plain)
+
+            utilityDivider
+
+            Button {
+                flashAndHorn()
+            } label: {
+                utilityLabel("闪灯鸣笛", icon: "flashlight.on.fill")
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.vertical, 14)
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
+        )
+    }
+
+    private func utilityLabel(_ title: String, icon: String) -> some View {
+        VStack(spacing: 7) {
+            Image(systemName: icon)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(Theme.Palette.textPrimary)
+            Text(title)
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Palette.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    private var utilityDivider: some View {
+        Rectangle()
+            .fill(Theme.Palette.separator)
+            .frame(width: 0.5, height: 30)
+    }
+
+    // MARK: - 定位 / 骑行
+
+    private var locationRideRow: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            locationCard
+            rideColumn
+        }
+        .frame(height: 224)
+    }
+
+    private var locationCard: some View {
+        NavigationLink {
+            VehicleLocationView(location: model.snapshot.location, vehicleName: vehicle?.displayName ?? "我的摩托车")
+                .environmentObject(env)
+        } label: {
+            ZStack(alignment: .bottomLeading) {
+                miniMap
+
+                LinearGradient(
+                    colors: [.black.opacity(0), .black.opacity(0.55)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("车辆位置")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text("点击寻车")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.78))
+                }
+                .padding(12)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                    .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var miniMap: some View {
+        if let location = model.snapshot.location {
+            Map(
+                initialPosition: .region(
+                    MKCoordinateRegion(
+                        center: CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude),
+                        span: MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
+                    )
+                )
+            ) {
+                Marker("车辆", coordinate: CLLocationCoordinate2D(
+                    latitude: location.latitude,
+                    longitude: location.longitude
+                ))
+                .tint(Theme.Palette.accent)
+            }
+            .mapStyle(.standard(pointsOfInterest: .excludingAll))
+            .allowsHitTesting(false)
+        } else {
+            ZStack {
+                Theme.Palette.surfaceSecondary
+                VStack(spacing: 6) {
+                    Image(systemName: "location.slash")
+                        .font(.system(size: 22, weight: .light))
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                    Text("暂无定位")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                }
+            }
+        }
+    }
+
+    private var rideColumn: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            recentRideCard
+            totalMileageCard
+                .frame(height: 66)
+        }
+    }
+
+    private var recentRideCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(showsTodayRide ? "今日里程" : "最近骑行")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                Spacer(minLength: 4)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        showsTodayRide.toggle()
+                    }
+                } label: {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.Palette.accent)
+                        .frame(width: 26, height: 26)
+                        .background(Theme.Palette.accent.opacity(0.10), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showsTodayRide ? "切换到最近骑行" : "切换到今日里程")
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(rideValue)
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                    .contentTransition(.numericText())
+                Text("km")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+
+            Spacer(minLength: 0)
+
+            Text(rideSubtitle)
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .lineLimit(1)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
+        )
+    }
+
+    private var rideValue: String {
+        if showsTodayRide {
+            guard !model.todayRides.isEmpty else { return "--" }
+            return String(format: "%.1f", model.todayDistanceKm)
+        }
+        guard let ride = model.latestRide else { return "--" }
+        return String(format: "%.1f", ride.distanceKm)
+    }
+
+    private var rideSubtitle: String {
+        if showsTodayRide {
+            guard !model.todayRides.isEmpty else { return "今天还没有骑行" }
+            return "\(model.todayRides.count) 段 · 今天"
+        }
+        guard let ride = model.latestRide else { return "暂无骑行记录" }
+        let minutes = max(0, Int(ride.endTime.timeIntervalSince(ride.startTime) / 60))
+        return "\(ride.startTime.formatted(date: .abbreviated, time: .shortened)) · \(minutes) 分钟"
+    }
+
+    private var totalMileageCard: some View {
+        Button {
+            showTracks = true
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("总里程")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(numberText(telemetry.odometer))
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                        Text("km")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                    .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 胎压 / 油耗 / 电压（全部官方 `getHomeData` 字段）
+
     private var tireVoltageCard: some View {
         Card {
             HStack(spacing: 0) {
@@ -274,6 +552,13 @@ struct HomeView: View {
                     value: telemetry.pressureRear.map { String(format: "%.0f", $0) } ?? "--",
                     unit: "kPa",
                     status: tireStatus(telemetry.pressureRear, rated: vehicle?.ratedRearPressure, fallback: 230)
+                )
+                Divider().frame(height: 44)
+                liveMetric(
+                    "油耗",
+                    value: telemetry.averageFuel.map { String(format: "%.1f", $0) } ?? "--",
+                    unit: "L/100km",
+                    status: (text: telemetry.averageFuel == nil ? "--" : "平均", color: Theme.Palette.textSecondary)
                 )
                 Divider().frame(height: 44)
                 liveMetric(
@@ -293,30 +578,36 @@ struct HomeView: View {
         status: (text: String, color: Color)
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Text(title)
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
-                Spacer(minLength: 2)
+                    .lineLimit(1)
+                Spacer(minLength: 1)
                 Text(status.text)
                     .font(.system(size: 9, weight: .bold))
-                    .padding(.horizontal, 5)
+                    .padding(.horizontal, 4)
                     .padding(.vertical, 1)
                     .background(status.color.opacity(0.15), in: Capsule())
                     .foregroundStyle(status.color)
+                    .lineLimit(1)
             }
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(value)
-                    .font(Theme.Font.metric)
+                    .font(.system(size: 22, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.Palette.textPrimary)
                     .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Text(unit)
-                    .font(Theme.Font.caption)
+                    .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(Theme.Palette.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.Spacing.sm)
+        .padding(.horizontal, Theme.Spacing.xs)
     }
 
     private func tireStatus(_ value: Double?, rated: Double?, fallback: Double) -> (text: String, color: Color) {
@@ -329,7 +620,7 @@ struct HomeView: View {
         return (delta > 0 ? "偏高" : "偏低", Theme.Palette.warning)
     }
 
-    // MARK: - 网络状态
+    // MARK: - 网络 / 锁状态
 
     /// `getHomeData.istate`：1 = 车辆在线，0 = 离线。
     private var networkText: String {
@@ -347,6 +638,17 @@ struct HomeView: View {
         telemetry.isLocked ?? env.ble.lockState ?? env.carSocket.remoteLocked
     }
 
+    /// 开机态：BLE / 4G 的实时回包优先，其次才看云端 `lock`。
+    private var isPoweredOn: Bool {
+        if let live = env.ble.lockState ?? env.carSocket.remoteLocked {
+            return !live
+        }
+        if let locked = telemetry.isLocked {
+            return !locked
+        }
+        return false
+    }
+
     private var lockText: String {
         guard let locked = effectiveLocked else { return "状态未知" }
         return locked ? "已上锁" : "已解锁"
@@ -362,55 +664,7 @@ struct HomeView: View {
         return String(format: "%.1f", v)
     }
 
-    private func heroMetric(_ title: String, value: String, unit: String) -> some View {
-        VStack(spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value)
-                    .font(Theme.Font.metric)
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                    .contentTransition(.numericText())
-                Text(unit)
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
-            Text(title)
-                .font(Theme.Font.caption)
-                .foregroundStyle(Theme.Palette.textSecondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    // MARK: - 指标
-
-    private var metricRow: some View {
-        Card {
-            HStack {
-                StatTile("总里程", value: numberText(telemetry.odometer), unit: "km", systemImage: "gauge.with.dots.needle.bottom.50percent")
-                Divider().frame(height: 44)
-                StatTile("小计里程", value: numberText(telemetry.tripMileage), unit: "km", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
-                Divider().frame(height: 44)
-                StatTile("平均油耗", value: numberText(telemetry.averageFuel), unit: "L/100km", systemImage: "fuelpump")
-            }
-        }
-    }
-
-    // MARK: - 操作区
-
-    private var actionRow: some View {
-        Card {
-            LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
-                spacing: Theme.Spacing.md
-            ) {
-                actionButton("解锁", "lock.open.fill") { perform(.unlock) }
-                actionButton("上锁", "lock.fill") { perform(.lock) }
-                actionButton("寻车", "location.fill") { showLocation = true }
-                actionButton("座桶", "suitcase.fill") { perform(.seat) }
-                actionButton("油箱盖", "fuelpump.fill") { perform(.fuelTank) }
-                actionButton("授权管理", "person.badge.key.fill") { showAuth = true }
-            }
-        }
-    }
+    // MARK: - 指令
 
     /// 控制指令：优先 BLE，未连接时锁车/解锁走 4G 远控。
     private func perform(_ mark: BikeMark) {
@@ -436,167 +690,34 @@ struct HomeView: View {
         }
     }
 
-    /// 车辆信息 / 数字钥匙 / 通信日志：原来车辆页的内容压缩成首页小模块。
-    private var vehicleModules: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            moduleTile(
-                title: "车辆信息",
-                value: vehicle?.displayName ?? "--",
-                subtitle: masked(vehicle?.pkeCode),
-                icon: "motorcycle"
-            ) { showVehicleInfo = true }
-
-            moduleTile(
-                title: "数字钥匙",
-                value: "\(vehicle?.keysCount ?? 0) 把",
-                subtitle: "查看已配对钥匙",
-                icon: "key.fill"
-            ) { showDigitalKey = true }
-
-            moduleTile(
-                title: "通信日志",
-                value: "\(env.ble.frameLog.count) 条",
-                subtitle: env.ble.state.isConnected ? "蓝牙已连接" : "蓝牙未连接",
-                icon: "antenna.radiowaves.left.and.right"
-            ) { showCommLog = true }
-        }
-    }
-
-    private func moduleTile(
-        title: String,
-        value: String,
-        subtitle: String?,
-        icon: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.accent)
-                Text(title)
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                Text(value)
-                    .font(Theme.Font.headline)
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                    .lineLimit(1)
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
-            .padding(Theme.Spacing.sm)
-            .background(Theme.Palette.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func masked(_ value: String?) -> String {
-        guard let value, value.count > 8 else { return value ?? "--" }
-        return String(value.prefix(4)) + "…" + String(value.suffix(4))
-    }
-
-    private func actionButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.accent)
-                    .frame(width: 44, height: 44)
-                    .background(Theme.Palette.accent.opacity(0.10), in: Circle())
-                Text(title)
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - 固件
-
-    private var firmwareBanner: some View {
-        Button {
-            showFirmware = true
-        } label: {
-            Card {
-                HStack(spacing: Theme.Spacing.md) {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .font(.system(size: 26))
-                        .foregroundStyle(Theme.Palette.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("固件升级")
-                            .font(Theme.Font.headline)
-                            .foregroundStyle(Theme.Palette.textPrimary)
-                        Text("仪表 / ECU / PKE 固件与历史版本")
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
+    /// 闪灯鸣笛：不是“寻车”。4G 用已实测的 `*UF,`，4G 不可用时回退 BLE。
+    private func flashAndHorn() {
+        Task {
+            do {
+                try await env.flashAndHorn()
+                env.toast = "已发送闪灯鸣笛指令"
+            } catch {
+                env.toast = error.localizedDescription
             }
         }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - 导航 / 轨迹
-
-    private var twoTiles: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            NavigationLink {
-                NavigationScreen().environmentObject(env)
-            } label: {
-                tile("导航", "息屏投屏", "location.north.fill")
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink {
-                TrackHistoryView().environmentObject(env)
-            } label: {
-                tile("历史轨迹", "近 7 天", "map.fill")
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private func tile(_ title: String, _ subtitle: String, _ icon: String) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Image(systemName: icon)
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Theme.Palette.accent)
-            Spacer(minLength: 0)
-            Text(title)
-                .font(Theme.Font.headline)
-                .foregroundStyle(Theme.Palette.textPrimary)
-            Text(subtitle)
-                .font(Theme.Font.caption)
-                .foregroundStyle(Theme.Palette.textSecondary)
-        }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
-        .background(Theme.Palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
     }
 
     // MARK: - 常用功能
 
-    private var moreGrid: some View {
+    private var utilitySection: some View {
         VStack(spacing: Theme.Spacing.sm) {
             SectionHeader("常用功能")
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: Theme.Spacing.sm) {
-                gridItem("车辆定位", "mappin.and.ellipse") { showLocation = true }
+            LazyVGrid(
+                columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
+                spacing: Theme.Spacing.sm
+            ) {
                 gridItem("车辆设置", "slider.horizontal.3") { showSettings = true }
-                gridItem("固件中心", "shippingbox") { showFirmware = true }
-                gridItem("授权管理", "person.badge.key") { showAuth = true }
-                gridItem("骑行轨迹", "chart.bar.xaxis") { showTracks = true }
+                NavigationLink {
+                    RideStatsView().environmentObject(env)
+                } label: {
+                    gridCell("骑行数据", "chart.bar.xaxis")
+                }
+                .buttonStyle(.plain)
                 gridItem("故障诊断", "stethoscope") { showFaults = true }
             }
         }
@@ -604,20 +725,24 @@ struct HomeView: View {
 
     private func gridItem(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                Text(title)
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.Spacing.md)
-            .background(Theme.Palette.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            gridCell(title, icon)
         }
         .buttonStyle(.plain)
+    }
+
+    private func gridCell(_ title: String, _ icon: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(Theme.Palette.textPrimary)
+            Text(title)
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Palette.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Theme.Spacing.md)
+        .background(Theme.Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
     }
 
     private func errorCard(_ text: String) -> some View {

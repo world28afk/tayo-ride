@@ -161,6 +161,28 @@ public final class AppEnvironment: ObservableObject {
         }
     }
 
+    /// 闪灯鸣笛（不是“寻车”）：4G 用实测可用的 `*UF,`；4G 不可用时回退 BLE AT 通道。
+    public func flashAndHorn() async throws {
+        do {
+            let target = try await prepareSocket()
+            try await carSocket.chase(
+                userCode: target.userCode,
+                pkeCode: target.pkeCode,
+                mcuid: target.mcuid
+            )
+            return
+        } catch {
+            guard ble.state.isReady else { throw error }
+            var userCode = session.currentVehicle?.userCode ?? ""
+            if userCode.isEmpty, let json = try? await api.loadUserCenter() {
+                userCode = json.object("data")?.object("myCarData")?.string("userCode", "userID") ?? ""
+            }
+            let pkeCode = session.currentVehicle?.pkeCode ?? ""
+            let stamp = Int(Date().timeIntervalSince1970)
+            try ble.sendAT("*UChase,\(userCode),\(pkeCode),\(stamp)")
+        }
+    }
+
     public func signOut() {
         ble.disconnect()
         navigation.stop()

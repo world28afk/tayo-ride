@@ -7,8 +7,21 @@ final class HomeViewModel: ObservableObject {
 
     @Published private(set) var snapshot: HomeSnapshot = .empty
     @Published private(set) var menu = VehicleMenuFlags()
+    @Published private(set) var rides: [RideTrack] = []
     @Published private(set) var isLoading = false
     @Published private(set) var lastError: String?
+
+    var latestRide: RideTrack? {
+        rides.max { $0.startTime < $1.startTime }
+    }
+
+    var todayRides: [RideTrack] {
+        rides.filter { Calendar.current.isDateInToday($0.startTime) }
+    }
+
+    var todayDistanceKm: Double {
+        todayRides.reduce(0) { $0 + $1.distanceKm }
+    }
 
     func load(api: APIService, session: SessionStore) async {
         isLoading = true
@@ -27,9 +40,19 @@ final class HomeViewModel: ObservableObject {
             merged.telemetry = Self.merge(snapshot.telemetry, detail)
             self.snapshot = merged
             self.menu = flags
+            await loadRides(api: api, pkeCode: session.currentVehicle?.pkeCode)
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    /// 最近骑行 / 今日里程：取最近 3 天轨迹，失败不影响首页其它数据。
+    private func loadRides(api: APIService, pkeCode: String?) async {
+        guard let pkeCode, !pkeCode.isEmpty else {
+            rides = []
+            return
+        }
+        rides = (try? await api.loadTracks(pkeCode: pkeCode, days: 3)) ?? []
     }
 
     /// `getHomeData` 不含最高时速等字段，用 `getDataService` 补齐。
