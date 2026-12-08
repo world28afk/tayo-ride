@@ -50,7 +50,7 @@ struct TrackHistoryView: View {
             }
             .pickerStyle(.segmented)
             .padding(Theme.Spacing.md)
-            .onChange(of: days) { _, _ in Task { await load() } }
+            .onChange(of: days) { _ in Task { await load() } }
 
             routeMap
 

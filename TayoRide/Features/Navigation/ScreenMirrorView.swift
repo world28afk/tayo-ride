@@ -49,7 +49,7 @@ struct ScreenMirrorPanel: View {
         .frame(maxWidth: .infinity)
         .onAppear { startPolling() }
         .onDisappear { stopPolling() }
-        .onChange(of: env.tft.isRunning) { _, running in
+        .onChange(of: env.tft.isRunning) { running in
             joinedInstrument = running
         }
         .fullScreenCover(isPresented: $showScanner) {

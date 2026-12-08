@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import UIKit
 import TayoCore
 
 /// 首页。结构对齐九号出行：
@@ -392,22 +393,28 @@ struct HomeView: View {
     @ViewBuilder
     private var miniMap: some View {
         if let location = model.snapshot.location {
-            Map(
-                initialPosition: .region(
-                    MKCoordinateRegion(
-                        center: CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude),
-                        span: MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
-                    )
-                )
-            ) {
-                Marker("车辆", coordinate: CLLocationCoordinate2D(
-                    latitude: location.latitude,
-                    longitude: location.longitude
-                ))
-                .tint(Theme.Palette.accent)
+            let coordinate = CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude)
+            let region = MKCoordinateRegion(
+                center: coordinate,
+                span: MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
+            )
+            if #available(iOS 17.0, *) {
+                Map(initialPosition: .region(region)) {
+                    Marker("车辆", coordinate: coordinate)
+                        .tint(Theme.Palette.accent)
+                }
+                .mapStyle(.standard(pointsOfInterest: .excludingAll))
+                .allowsHitTesting(false)
+            } else {
+                Map(
+                    coordinateRegion: .constant(region),
+                    interactionModes: [],
+                    annotationItems: [MiniMapPoint(coordinate: coordinate)]
+                ) { point in
+                    MapMarker(coordinate: point.coordinate, tint: UIColor(Theme.Palette.accent))
+                }
+                .allowsHitTesting(false)
             }
-            .mapStyle(.standard(pointsOfInterest: .excludingAll))
-            .allowsHitTesting(false)
         } else {
             ZStack {
                 Theme.Palette.surfaceSecondary
@@ -767,6 +774,12 @@ struct HomeView: View {
         guard let value else { return "--" }
         return String(format: "%.0f", value)
     }
+}
+
+/// iOS 16 地图回落用的坐标点。
+private struct MiniMapPoint: Identifiable {
+    let id = UUID()
+    let coordinate: CLLocationCoordinate2D
 }
 
 /// 车辆切换。

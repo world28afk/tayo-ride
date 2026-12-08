@@ -75,7 +75,7 @@ struct QRScannerView: View {
             try? await Task.sleep(nanoseconds: 2_200_000_000)
             withAnimation { tip = nil }
         }
-        .onChange(of: pickedItem) { _, item in
+        .onChange(of: pickedItem) { item in
             guard let item else { return }
             Task {
                 defer { pickedItem = nil }

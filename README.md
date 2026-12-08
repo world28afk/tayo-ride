@@ -4,7 +4,7 @@
 
 原版 `com.tayo.msbox 1.67` 界面老旧、交互混乱；本项目参考九号出行（`cn.ninebot.segway 6.10.14`）的信息层级与视觉语言，在保留全部原有功能的前提下重写，并补齐油耗、固件、投屏导航、无感钥匙等能力。
 
-- 目标平台：iOS 17+
+- 目标平台：iOS 16+（兼容 iOS 17 新 Map / 触感 API，低版本自动回落）
 - 技术栈：SwiftUI + CoreBluetooth + MapKit + Swift Package
 - 视觉：九号式浅色留白、红色主强调、品牌字背板车辆 Hero、轻量卡片
 - 状态：0.4.1，云端接口 / BLE / 固件 / 轨迹 / 4G 远控（上锁、解锁、寻车、刷新）全部打通
@@ -99,7 +99,7 @@ xcodegen generate
 open TayoRide.xcodeproj
 ```
 
-需要 **Xcode 15+**。部署目标 iOS 17。
+需要 **Xcode 15+**。部署目标 iOS 16。
 
 ```bash
 cd TayoRide/Packages/TayoCore

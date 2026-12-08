@@ -135,7 +135,7 @@ struct NavigationScreen: View {
                     TextField("搜索目的地", text: $query)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .onChange(of: query) { _, newValue in
+                        .onChange(of: query) { newValue in
                             completer.update(query: newValue)
                         }
                     if !query.isEmpty {

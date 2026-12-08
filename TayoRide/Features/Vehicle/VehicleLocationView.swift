@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import UIKit
 import TayoCore
 
 /// 车辆定位。
@@ -8,7 +9,6 @@ struct VehicleLocationView: View {
     let location: Coordinate?
     let vehicleName: String
 
-    @State private var position: MapCameraPosition = .automatic
     @State private var current: Coordinate?
     @State private var isLoading = false
     @State private var errorText: String?
@@ -18,16 +18,11 @@ struct VehicleLocationView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Map(position: $position) {
-                    if let current {
-                        Marker(vehicleName, coordinate: CLLocationCoordinate2D(
-                            latitude: current.latitude,
-                            longitude: current.longitude
-                        ))
-                        .tint(Theme.Palette.accent)
-                    }
+                if #available(iOS 17.0, *) {
+                    VehicleMap17(coordinate: current, name: vehicleName)
+                } else {
+                    VehicleMap16(coordinate: current, name: vehicleName)
                 }
-                .mapStyle(.standard(pointsOfInterest: .excludingAll))
 
                 if isLoading {
                     ProgressView()
@@ -120,10 +115,6 @@ struct VehicleLocationView: View {
             }
             current = loc
             updatedAt = snapshot.telemetry.updateTime
-            position = .region(MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: loc.latitude, longitude: loc.longitude),
-                span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
-            ))
         } catch {
             errorText = error.localizedDescription
         }
@@ -163,4 +154,77 @@ struct VehicleLocationView: View {
             }
         }
     }
+}
+
+/// iOS 17 地图。
+@available(iOS 17.0, *)
+private struct VehicleMap17: View {
+    let coordinate: Coordinate?
+    let name: String
+
+    @State private var position: MapCameraPosition = .automatic
+
+    var body: some View {
+        Map(position: $position) {
+            if let coordinate {
+                Marker(name, coordinate: CLLocationCoordinate2D(
+                    latitude: coordinate.latitude,
+                    longitude: coordinate.longitude
+                ))
+                .tint(Theme.Palette.accent)
+            }
+        }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .onAppear { focus(coordinate) }
+        .onChange(of: coordinate) { _, value in focus(value) }
+    }
+
+    private func focus(_ coordinate: Coordinate?) {
+        guard let coordinate else { return }
+        position = .region(MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
+            span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+        ))
+    }
+}
+
+/// iOS 16 地图回落（SwiftUI 旧 Map 接口）。
+private struct VehicleMap16: View {
+    let coordinate: Coordinate?
+    let name: String
+
+    @State private var region = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 35.0, longitude: 118.0),
+        span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
+    )
+
+    var body: some View {
+        Map(coordinateRegion: $region, annotationItems: points) { point in
+            MapMarker(coordinate: point.coordinate, tint: UIColor(Theme.Palette.accent))
+        }
+        .onAppear { focus(coordinate) }
+        .onChange(of: coordinate) { value in focus(value) }
+    }
+
+    private var points: [VehicleMapPoint] {
+        guard let coordinate else { return [] }
+        return [VehicleMapPoint(
+            coordinate: CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
+            title: name
+        )]
+    }
+
+    private func focus(_ coordinate: Coordinate?) {
+        guard let coordinate else { return }
+        region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
+            span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+        )
+    }
+}
+
+private struct VehicleMapPoint: Identifiable {
+    let id = UUID()
+    let coordinate: CLLocationCoordinate2D
+    let title: String
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 滑动开机。
 ///
@@ -6,7 +7,7 @@ import SwiftUI
 /// - 滑块 44pt，满足最小触控区域，整条轨道都可拖动；
 /// - 拖动时有按压缩放 + 阴影变化（可见的 press state）；
 /// - 越过 85% 进入待释放状态：轨道描边与光晕变成主色，文案切成「松手开机」；
-/// - 用系统 `sensoryFeedback` 在进入待释放和松手时给触感反馈；
+/// - 进入待释放与松手成功时用 UIKit 触感反馈（兼容 iOS 16）；
 /// - 未到阈值用弹簧回弹；触发后滑块停在终点再归位。
 struct PowerSlider: View {
     var title: String = "滑动开机"
@@ -16,7 +17,6 @@ struct PowerSlider: View {
     @State private var isDragging = false
     @State private var armed = false
     @State private var hintNudge = false
-    @State private var feedbackCount = 0
 
     private let knobSize: CGFloat = 44
     private let trackHeight: CGFloat = 56
@@ -37,7 +37,6 @@ struct PowerSlider: View {
             }
         }
         .frame(height: trackHeight)
-        .sensoryFeedback(.impact(weight: .medium), trigger: feedbackCount)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityHint("向右拖动到底即可开机")
@@ -130,13 +129,15 @@ struct PowerSlider: View {
                 let shouldArm = offset >= travel * armRatio
                 if shouldArm != armed {
                     armed = shouldArm
-                    if shouldArm { feedbackCount += 1 }
+                    if shouldArm {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    }
                 }
             }
             .onEnded { _ in
                 isDragging = false
                 if armed {
-                    feedbackCount += 1
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.9)) {
                         offset = travel
                     }

@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import UIKit
 import CoreLocation
 import TayoCore
 
@@ -90,23 +91,50 @@ struct ServiceStoresView: View {
 
     private var mapCard: some View {
         Card(padding: 0) {
-            Map(initialPosition: .region(region)) {
-                ForEach(shops) { shop in
-                    if let coordinate = shop.coordinate {
-                        Marker(shop.name, coordinate: CLLocationCoordinate2D(
-                            latitude: coordinate.latitude,
-                            longitude: coordinate.longitude
-                        ))
+            Group {
+                if #available(iOS 17.0, *) {
+                    Map(initialPosition: .region(region)) {
+                        ForEach(shops) { shop in
+                            if let coordinate = shop.coordinate {
+                                Marker(shop.name, coordinate: CLLocationCoordinate2D(
+                                    latitude: coordinate.latitude,
+                                    longitude: coordinate.longitude
+                                ))
+                            }
+                        }
+                        if let current = locator.coordinate {
+                            Marker("我", systemImage: "location.fill", coordinate: current)
+                                .tint(Theme.Palette.accent)
+                        }
                     }
-                }
-                if let current = locator.coordinate {
-                    Marker("我", systemImage: "location.fill", coordinate: current)
-                        .tint(Theme.Palette.accent)
+                } else {
+                    Map(coordinateRegion: .constant(region), annotationItems: mapPoints) { point in
+                        MapMarker(
+                            coordinate: point.coordinate,
+                            tint: point.isCurrent ? UIColor(Theme.Palette.accent) : nil
+                        )
+                    }
                 }
             }
             .frame(height: 220)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
+    }
+
+    /// iOS 16 地图回落：网点 + 当前位置。
+    private var mapPoints: [StoreMapPoint] {
+        var points = shops.compactMap { shop -> StoreMapPoint? in
+            guard let coordinate = shop.coordinate else { return nil }
+            return StoreMapPoint(
+                id: shop.id,
+                coordinate: CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
+                isCurrent: false
+            )
+        }
+        if let current = locator.coordinate {
+            points.append(StoreMapPoint(id: "me", coordinate: current, isCurrent: true))
+        }
+        return points
     }
 
     private var region: MKCoordinateRegion {
@@ -296,4 +324,11 @@ final class StoreLocator: NSObject, ObservableObject, CLLocationManagerDelegate 
             self?.flush()
         }
     }
+}
+
+/// iOS 16 地图回落用的网点坐标点。
+private struct StoreMapPoint: Identifiable {
+    let id: String
+    let coordinate: CLLocationCoordinate2D
+    let isCurrent: Bool
 }

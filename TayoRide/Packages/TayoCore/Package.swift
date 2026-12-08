@@ -5,7 +5,7 @@ let package = Package(
     name: "TayoCore",
     defaultLocalization: "zh-Hans",
     platforms: [
-        .iOS(.v17),
+        .iOS(.v16),
         .macOS(.v13)
     ],
     products: [

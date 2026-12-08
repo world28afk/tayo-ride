@@ -52,10 +52,10 @@ struct VehicleSettingsView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .onAppear(perform: load)
-        .onChange(of: isReady) { _, ready in
+        .onChange(of: isReady) { ready in
             if ready { requestReadIfNeeded() }
         }
-        .onChange(of: env.ble.frameLog.count) { _, _ in
+        .onChange(of: env.ble.frameLog.count) { _ in
             if let parsed = latestSettings() {
                 apply(parsed)
             }

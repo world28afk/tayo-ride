@@ -26,9 +26,9 @@ struct SettingsView: View {
 
             Section {
                 Toggle("语音播报", isOn: $voiceEnabled)
-                    .onChange(of: voiceEnabled) { _, value in env.navigation.voiceEnabled = value }
+                    .onChange(of: voiceEnabled) { value in env.navigation.voiceEnabled = value }
                 Toggle("息屏继续投屏", isOn: $backgroundProjection)
-                    .onChange(of: backgroundProjection) { _, value in env.navigation.backgroundProjection = value }
+                    .onChange(of: backgroundProjection) { value in env.navigation.backgroundProjection = value }
             } header: {
                 Text("导航")
             } footer: {
@@ -37,7 +37,7 @@ struct SettingsView: View {
 
             Section {
                 Toggle("ECU/PKE OTA 演练模式", isOn: $wifiDryRun)
-                    .onChange(of: wifiDryRun) { _, value in env.wifiOTA.dryRun = value }
+                    .onChange(of: wifiDryRun) { value in env.wifiOTA.dryRun = value }
                 HStack {
                     Text("HUD 指令标记")
                     Spacer()
