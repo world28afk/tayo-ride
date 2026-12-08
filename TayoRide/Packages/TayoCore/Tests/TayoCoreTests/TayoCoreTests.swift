@@ -279,10 +279,21 @@ final class CarSocketFrameTests: XCTestCase {
             random: "A1B2C3D4",
             date: Date(timeIntervalSince1970: 0)
         )
-        XCTAssertTrue(frame.hasPrefix("*ULoc,Z1,PKE1,A1B2C3D4,"))
+        XCTAssertTrue(frame.hasPrefix("*AH,*ULoc,Z1,PKE1,A1B2C3D4,"))
+        XCTAssertTrue(frame.hasSuffix("#"))
         // enc3 = AES(hex("yyyyMMddHHmmssSS"))，16 字节 → 32 个十六进制字符
-        let parts = frame.split(separator: ",")
+        let parts = frame.dropLast().split(separator: ",")
         XCTAssertEqual(parts.last?.count, 32)
+    }
+
+    func testLoginFrameShape() throws {
+        let frame = try CarSocketFrames.login(
+            userCode: "Z1",
+            uuid: "DEVICE",
+            mcuid: "B9FD892D9A5D95493AE84CB0E81E9AB1",
+            appVersion: "1.67"
+        )
+        XCTAssertEqual(frame, "*UL,Z1,3456788,113.114227,22.561628#")
     }
 
     func testLockStateMapping() {
