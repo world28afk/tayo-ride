@@ -171,7 +171,7 @@ public enum FirmwareCatalog {
             }
             let item = FirmwareItem(
                 id: "factory-\(group.typeName)-\(current)",
-                name: "仪表出厂固件",
+                name: "仪表初始版本",
                 versionName: current,
                 type: .dashboard,
                 typeName: group.typeName,
@@ -179,7 +179,7 @@ public enum FirmwareCatalog {
                 downloadURL: nil,
                 crc32: nil,
                 fileSize: nil,
-                releaseNotes: "车辆出厂自带的仪表初始版本，云端未提供下载包，无需刷写。",
+                releaseNotes: "初始版本：车辆出厂自带的仪表固件，云端未提供下载包，无需刷写。",
                 createdAt: nil
             )
             return FirmwareGroup(

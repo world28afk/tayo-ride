@@ -230,6 +230,14 @@ struct InstrumentFirmwareView: View {
                         .font(Theme.Font.body)
                         .foregroundStyle(Theme.Palette.textPrimary)
                         .lineLimit(1)
+                    if item.downloadURL == nil {
+                        Text("初始版本")
+                            .font(.system(size: 9, weight: .bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Theme.Palette.accent.opacity(0.12), in: Capsule())
+                            .foregroundStyle(Theme.Palette.accent)
+                    }
                     if let notes = item.releaseNotes, !notes.isEmpty {
                         Text(notes)
                             .font(Theme.Font.caption)

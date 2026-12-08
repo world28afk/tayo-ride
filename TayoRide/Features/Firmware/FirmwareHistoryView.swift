@@ -84,6 +84,14 @@ struct FirmwareHistoryView: View {
                             .font(Theme.Font.headline)
                             .foregroundStyle(Theme.Palette.textPrimary)
                             .lineLimit(1)
+                        if item.downloadURL == nil {
+                            Text("初始版本")
+                                .font(.system(size: 9, weight: .bold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Theme.Palette.accent.opacity(0.12), in: Capsule())
+                                .foregroundStyle(Theme.Palette.accent)
+                        }
                         Text(subtitle(for: item))
                             .font(Theme.Font.caption)
                             .foregroundStyle(Theme.Palette.textSecondary)
