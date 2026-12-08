@@ -15,12 +15,11 @@ struct ServiceView: View {
                     vehicleSection
                     rideSection
                     helpSection
-                    aboutCard
                 }
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.xxl)
             }
-            .background(Theme.Palette.background.ignoresSafeArea())
+            .background(Color.clear)
             .navigationTitle("服务")
             .navigationBarTitleDisplayMode(.large)
             .task { await model.load(api: env.api, session: env.session) }
@@ -170,23 +169,6 @@ struct ServiceView: View {
                 row("联系客服", "查看官方联系方式", "phone")
             }
             .buttonStyle(.plain)
-        }
-    }
-
-    private var aboutCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("仕途（重制版）")
-                    .font(Theme.Font.headline)
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                Text("版本 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0")")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                Text("第三方重制，与升仕官方无隶属关系。")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .padding(.top, 4)
-            }
         }
     }
 

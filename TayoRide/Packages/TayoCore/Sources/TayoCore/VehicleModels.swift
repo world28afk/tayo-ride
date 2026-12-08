@@ -146,6 +146,8 @@ public struct VehicleTelemetry: Equatable, Sendable {
     public var averageFuel: Double?
     public var maintenanceMileage: Double?
     public var isLocked: Bool?
+    /// 车辆网络在线（`getHomeData.istate`）：1 = 在线，0 = 离线。
+    public var isOnline: Bool?
     public var isPowerOn: Bool?
     public var satelliteCount: Int?
     public var gsmSignal: Int?
@@ -180,7 +182,8 @@ public struct VehicleTelemetry: Equatable, Sendable {
         t.averageFuel = json.double("oilAuse")
         t.maintenanceMileage = json.double("maintenanceMileage")
         t.isLocked = Self.lockState(from: json)
-        t.isPowerOn = json.bool("istate", "iState")
+        t.isOnline = json.bool("istate", "iState")
+        t.isPowerOn = t.isOnline
         t.satelliteCount = json.int("satelliteNum")
         t.gsmSignal = json.int("gSMRSSI", "gsmrssi")
         t.faultCode = json.string("faultCode")
@@ -220,7 +223,12 @@ public struct HomeSnapshot: Equatable, Sendable {
 
     public static func from(_ json: JSONObject) -> HomeSnapshot {
         let carJSON = json.object("myCarData", "carMessage", "carInfo") ?? json
-        let telemetry = VehicleTelemetry.from(carJSON)
+        var telemetry = VehicleTelemetry.from(carJSON)
+        // `istate` 在 `data` 顶层，不在 `myCarData` 里；缺失时补读，否则首页会显示「网络未知」。
+        if telemetry.isOnline == nil {
+            telemetry.isOnline = json.bool("istate", "iState")
+            telemetry.isPowerOn = telemetry.isOnline
+        }
 
         let location: Coordinate? = {
             if let loc = json.object("carLocation"),

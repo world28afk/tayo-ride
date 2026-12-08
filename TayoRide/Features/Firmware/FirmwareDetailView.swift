@@ -132,7 +132,10 @@ struct FirmwareDetailView: View {
                 Card {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         SectionHeader("初始版本")
-                        Text("这是车辆出厂自带的仪表固件版本，云端没有提供下载包，因此不能刷写。车辆当前使用的就是该版本。")
+                        Text("这是车辆出厂自带的仪表固件版本，云端没有提供下载包，因此不能直接刷写。车辆当前使用的就是该版本。")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                        Text("如果已经从官方渠道拿到出厂固件包，可到「固件中心 → 本地固件」导入后刷写。")
                             .font(Theme.Font.caption)
                             .foregroundStyle(Theme.Palette.textSecondary)
                     }

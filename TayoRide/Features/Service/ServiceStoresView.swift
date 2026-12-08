@@ -17,6 +17,7 @@ struct ServiceStoresView: View {
     @State private var errorText: String?
     @State private var selected: ServiceShop?
     @State private var cityFallback = ""
+    @State private var navDestination: NavigationDestination?
 
     var body: some View {
         ScrollView {
@@ -52,6 +53,7 @@ struct ServiceStoresView: View {
         .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("服务网点")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationAppChooser(destination: $navDestination)
         .refreshable { await load() }
         .task {
             locator.request()
@@ -180,7 +182,11 @@ struct ServiceStoresView: View {
                     .buttonStyle(.bordered)
                     if let coordinate = shop.coordinate {
                         Button {
-                            openInMaps(coordinate, name: shop.name)
+                            navDestination = NavigationDestination(
+                                latitude: coordinate.latitude,
+                                longitude: coordinate.longitude,
+                                name: shop.name
+                            )
                         } label: {
                             Label("导航", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                                 .font(Theme.Font.caption)
@@ -191,16 +197,6 @@ struct ServiceStoresView: View {
                 .padding(.top, 2)
             }
         }
-    }
-
-    private func openInMaps(_ coordinate: (latitude: Double, longitude: Double), name: String) {
-        let placemark = MKPlacemark(coordinate: CLLocationCoordinate2D(
-            latitude: coordinate.latitude,
-            longitude: coordinate.longitude
-        ))
-        let item = MKMapItem(placemark: placemark)
-        item.name = name
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
     }
 
     private func load() async {

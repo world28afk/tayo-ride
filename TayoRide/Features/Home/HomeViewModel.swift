@@ -51,6 +51,7 @@ final class HomeViewModel: ObservableObject {
         if result.fuelPercent == nil { result.fuelPercent = detail.fuelPercent }
         if result.maintenanceMileage == nil { result.maintenanceMileage = detail.maintenanceMileage }
         if result.faultCode == nil { result.faultCode = detail.faultCode }
+        if result.isOnline == nil { result.isOnline = detail.isOnline }
         if result.isPowerOn == nil { result.isPowerOn = detail.isPowerOn }
         return result
     }

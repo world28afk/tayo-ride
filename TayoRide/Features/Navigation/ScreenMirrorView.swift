@@ -36,6 +36,7 @@ struct ScreenMirrorPanel: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.lg) {
+            hero
             connectCard
             if joinedInstrument {
                 startCard
@@ -44,6 +45,8 @@ struct ScreenMirrorPanel: View {
             }
             helpCard
         }
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
         .onAppear { startPolling() }
         .onDisappear { stopPolling() }
         .onChange(of: env.tft.isRunning) { _, running in
@@ -58,15 +61,38 @@ struct ScreenMirrorPanel: View {
         }
     }
 
+    private var hero: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            ZStack {
+                Circle()
+                    .fill(Theme.Palette.accent.opacity(0.12))
+                    .frame(width: 84, height: 84)
+                Image(systemName: "rectangle.on.rectangle.angled")
+                    .font(.system(size: 34, weight: .light))
+                    .foregroundStyle(Theme.Palette.accent)
+            }
+            Text("手机投屏")
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.Palette.textPrimary)
+            Text("扫描仪表二维码，把手机画面投到仪表")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, Theme.Spacing.md)
+    }
+
     // MARK: - 扫码连接仪表
 
     private var connectCard: some View {
         Card {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            VStack(alignment: .center, spacing: Theme.Spacing.sm) {
                 SectionHeader("连接仪表", subtitle: joinedInstrument ? "已连接" : "先扫描仪表二维码")
                 Text("仪表打开「手机投屏」界面后会显示二维码。先扫码连接仪表 WiFi，再开始投屏。")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
+                    .multilineTextAlignment(.center)
 
                 HStack(spacing: Theme.Spacing.sm) {
                     PrimaryButton("扫描仪表二维码", systemImage: "qrcode.viewfinder") {
@@ -130,11 +156,12 @@ struct ScreenMirrorPanel: View {
 
     private var startCard: some View {
         Card {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            VStack(alignment: .center, spacing: Theme.Spacing.sm) {
                 SectionHeader("手机画面", subtitle: isBroadcasting ? "正在采集" : "未开始")
                 Text("点击下方按钮，在系统弹窗里选择「仕途投屏」开始直播。开始后切到任意 App，画面都会持续采集。")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
+                    .multilineTextAlignment(.center)
 
                 HStack(spacing: Theme.Spacing.md) {
                     BroadcastPickerButton(extensionID: broadcastExtensionID)

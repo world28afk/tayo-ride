@@ -42,22 +42,25 @@ struct RootTabView: View {
     }
 
     var body: some View {
-        TabView(selection: $selection) {
-            HomeView()
-                .tabItem { Label("首页", systemImage: "house.fill") }
-                .tag(Tab.home)
+        ZStack {
+            AppBackdrop()
+            TabView(selection: $selection) {
+                HomeView()
+                    .tabItem { Label("首页", systemImage: "house.fill") }
+                    .tag(Tab.home)
 
-            RideView()
-                .tabItem { Label("骑行", systemImage: "point.topleft.down.curvedto.point.bottomright.up") }
-                .tag(Tab.ride)
+                RideView()
+                    .tabItem { Label("骑行", systemImage: "point.topleft.down.curvedto.point.bottomright.up") }
+                    .tag(Tab.ride)
 
-            ServiceView()
-                .tabItem { Label("服务", systemImage: "wrench.and.screwdriver.fill") }
-                .tag(Tab.service)
+                ServiceView()
+                    .tabItem { Label("服务", systemImage: "wrench.and.screwdriver.fill") }
+                    .tag(Tab.service)
 
-            ProfileView()
-                .tabItem { Label("我的", systemImage: "person.crop.circle.fill") }
-                .tag(Tab.profile)
+                ProfileView()
+                    .tabItem { Label("我的", systemImage: "person.crop.circle.fill") }
+                    .tag(Tab.profile)
+            }
         }
     }
 }

@@ -13,6 +13,7 @@ struct VehicleLocationView: View {
     @State private var isLoading = false
     @State private var errorText: String?
     @State private var updatedAt: Date?
+    @State private var navDestination: NavigationDestination?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -72,7 +73,13 @@ struct VehicleLocationView: View {
 
                 HStack(spacing: Theme.Spacing.sm) {
                     PrimaryButton("导航到车", systemImage: "arrow.triangle.turn.up.right.circle") {
-                        openInMaps()
+                        if let current {
+                            navDestination = NavigationDestination(
+                                latitude: current.latitude,
+                                longitude: current.longitude,
+                                name: vehicleName
+                            )
+                        }
                     }
                     .disabled(current == nil)
                     .opacity(current == nil ? 0.5 : 1)
@@ -85,15 +92,13 @@ struct VehicleLocationView: View {
                         Task { await refresh() }
                     }
                 }
-                Text("鸣笛寻车通过 BLE 发送 *UChase 指令；车辆未连接时会提示先连接。")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
             }
             .padding(Theme.Spacing.md)
             .background(Theme.Palette.background)
         }
         .navigationTitle("寻车 / 车辆定位")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationAppChooser(destination: $navDestination)
         .task { await refresh() }
     }
 
@@ -122,17 +127,6 @@ struct VehicleLocationView: View {
         } catch {
             errorText = error.localizedDescription
         }
-    }
-
-    private func openInMaps() {
-        guard let current else { return }
-        let placemark = MKPlacemark(coordinate: CLLocationCoordinate2D(
-            latitude: current.latitude,
-            longitude: current.longitude
-        ))
-        let item = MKMapItem(placemark: placemark)
-        item.name = vehicleName
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
     }
 
     /// 鸣笛寻车：优先 BLE；未连接时走 4G 远控 `*UChase,`。

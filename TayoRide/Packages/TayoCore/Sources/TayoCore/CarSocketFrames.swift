@@ -72,20 +72,31 @@ public enum CarSocketFrames {
         return Hex.encode(cipher)
     }
 
-    /// 登录帧。
+    /// 登录帧（官方 `-[ClientSocket sendLoginMarkWithLocation:]`）：
+    /// `*UL,<userCode>,3456788,113.114227,22.561628#`
+    ///
+    /// 注意：官方登录帧**不带** UUID / random / enc3 / appVersion；
+    /// 之前按 BLE 思路拼的登录帧虽然服务端会回 `OK#`，但不会把连接绑定到车辆，
+    /// 后续 4G 指令因此全部无响应。
     public static func login(
         userCode: String,
-        uuid: String,
-        mcuid: String,
-        appVersion: String,
+        uuid: String = "",
+        mcuid: String = "",
+        appVersion: String = "",
         random: String = randomHex(),
         date: Date = Date()
     ) throws -> String {
-        let enc3 = try encryptedTimestamp(mcuid: mcuid, random: random, date: date)
-        return "*UL,\(userCode),\(uuid),\(fallbackLongitude),\(fallbackLatitude),\(random),\(enc3),\(appVersion)#"
+        _ = uuid; _ = mcuid; _ = appVersion; _ = random; _ = date
+        return "*UL,\(userCode),3456788,\(fallbackLongitude),\(fallbackLatitude)#"
     }
 
     /// 指令帧。`mark` 必须自带结尾逗号，例如 `*ULoc,`。
+    ///
+    /// 官方 `-[ClientSocket send4gMark:]` 先拼
+    /// `"<mark><userCode>,<pkeCode>,<random>,<enc3>"`，
+    /// 再由 `sendMessage:timeOut:tag:` 包成 `*AH,<payload>#`，
+    /// 最后用 `DYEncryptor` RSA 加密后写 socket。
+    /// 这里返回的是加密前的明文 payload（`*AH,...#`）。
     public static func command(
         mark: String,
         userCode: String,
@@ -95,7 +106,7 @@ public enum CarSocketFrames {
         date: Date = Date()
     ) throws -> String {
         let enc3 = try encryptedTimestamp(mcuid: mcuid, random: random, date: date)
-        return "\(mark)\(userCode),\(pkeCode),\(random),\(enc3)"
+        return "*AH,\(mark)\(userCode),\(pkeCode),\(random),\(enc3)#"
     }
 
     /// 从服务器明文响应判断锁状态。

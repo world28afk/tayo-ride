@@ -166,7 +166,7 @@ final class CarSocketService: ObservableObject {
         userCode: String,
         pkeCode: String,
         mcuid: String,
-        timeout: TimeInterval = 10
+        timeout: TimeInterval = 15
     ) async throws -> String {
         guard state == .ready else { throw SocketError.notReady }
         let frame = try CarSocketFrames.command(
@@ -258,7 +258,8 @@ final class CarSocketService: ObservableObject {
 
     private func write(_ frame: String) throws {
         guard let connection else { throw SocketError.notReady }
-        // 服务端接受明文帧（实测登录返回 `...,OK#`），不需要 RSA。
+        // 登录帧是明文；指令帧官方还会做 RSA（DYEncryptor）后再写。
+        // 这里先按明文发送，保留 lastMessage 便于对照服务端回包。
         let plain = Data(frame.utf8)
         connection.send(content: plain, completion: .contentProcessed { [weak self] error in
             if let error {

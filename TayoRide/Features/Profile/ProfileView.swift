@@ -25,7 +25,7 @@ struct ProfileView: View {
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.xxl)
             }
-            .background(Theme.Palette.background.ignoresSafeArea())
+            .background(Color.clear)
             .navigationTitle("我的")
             .navigationBarTitleDisplayMode(.large)
             .sheet(isPresented: $showVehiclePicker) {
@@ -141,7 +141,7 @@ struct ProfileView: View {
             SectionHeader("关于")
             Card {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("仕途（重制版）")
+                    Text("仕途")
                         .font(Theme.Font.headline)
                         .foregroundStyle(Theme.Palette.textPrimary)
                     Text("版本 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0")")

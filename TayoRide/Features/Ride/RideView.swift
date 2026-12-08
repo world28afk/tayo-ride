@@ -28,7 +28,7 @@ struct RideView: View {
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.xxl)
             }
-            .background(Theme.Palette.background.ignoresSafeArea())
+            .background(Color.clear)
             .navigationTitle("骑行")
             .navigationBarTitleDisplayMode(.large)
             .task { await model.load(api: env.api, session: env.session) }

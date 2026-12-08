@@ -40,7 +40,7 @@ struct HomeView: View {
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.xxl)
             }
-            .background(Theme.Palette.background.ignoresSafeArea())
+            .background(Color.clear)
             .refreshable { await model.load(api: env.api, session: env.session) }
             .task { await model.load(api: env.api, session: env.session) }
             .navigationBarHidden(true)
@@ -175,12 +175,23 @@ struct HomeView: View {
         VStack(spacing: Theme.Spacing.md) {
             ZStack(alignment: .topTrailing) {
                 RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Theme.Palette.surfaceSecondary, Theme.Palette.surface],
+                            colors: [Theme.Palette.surfaceSecondary.opacity(0.55), Theme.Palette.surface.opacity(0.20)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
+                    )
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.45), Theme.Palette.separator.opacity(0.35)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.8
                     )
 
                 AsyncImage(url: vehicleImageURL) { phase in
@@ -235,13 +246,6 @@ struct HomeView: View {
                     unit: "kPa",
                     status: tireStatus(telemetry.pressureRear, rated: vehicle?.ratedRearPressure, fallback: 230)
                 )
-                Divider().frame(height: 44)
-                liveMetric(
-                    "电瓶电压",
-                    value: voltageText,
-                    unit: "V",
-                    status: (text: telemetry.voltage == nil ? "--" : "实时", color: Theme.Palette.textSecondary)
-                )
             }
         }
     }
@@ -293,12 +297,12 @@ struct HomeView: View {
 
     /// `getHomeData.istate`：1 = 车辆在线，0 = 离线。
     private var networkText: String {
-        guard let online = telemetry.isPowerOn else { return "网络未知" }
+        guard let online = telemetry.isOnline else { return "网络未知" }
         return online ? "网络在线" : "网络离线"
     }
 
     private var networkColor: Color {
-        guard let online = telemetry.isPowerOn else { return Theme.Palette.textSecondary }
+        guard let online = telemetry.isOnline else { return Theme.Palette.textSecondary }
         return online ? Theme.Palette.success : Theme.Palette.warning
     }
 

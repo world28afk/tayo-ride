@@ -1,5 +1,34 @@
 import SwiftUI
 
+// MARK: - 背景
+
+/// 动态玻璃背景：深色/浅色下都提供缓慢变化的柔和色层，作为半透明材质的采样底。
+public struct AppBackdrop: View {
+    public init() {}
+
+    public var body: some View {
+        ZStack {
+            Theme.Palette.background
+            Circle()
+                .fill(Theme.Palette.accent.opacity(0.18))
+                .frame(width: 420, height: 420)
+                .blur(radius: 110)
+                .offset(x: -140, y: -220)
+            Circle()
+                .fill(Color.blue.opacity(0.12))
+                .frame(width: 380, height: 380)
+                .blur(radius: 120)
+                .offset(x: 160, y: 260)
+            Circle()
+                .fill(Color.white.opacity(0.10))
+                .frame(width: 260, height: 260)
+                .blur(radius: 90)
+                .offset(x: 120, y: -300)
+        }
+        .ignoresSafeArea()
+    }
+}
+
 // MARK: - 容器
 
 public struct Card<Content: View>: View {
@@ -15,12 +44,31 @@ public struct Card<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Palette.surface)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                        .fill(Theme.Palette.surface.opacity(0.35))
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                    .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.42),
+                                Theme.Palette.separator.opacity(0.35),
+                                Color.white.opacity(0.08)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.8
+                    )
             )
+            .shadow(color: Color.black.opacity(0.10), radius: 18, x: 0, y: 10)
     }
 }
 
@@ -172,9 +220,20 @@ public struct PrimaryButton: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(Theme.Palette.accent)
+            .background(
+                LinearGradient(
+                    colors: [Theme.Palette.accent, Theme.Palette.accent.opacity(0.82)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.30), lineWidth: 0.8)
+            )
             .foregroundStyle(Theme.Palette.onAccent)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .shadow(color: Theme.Palette.accent.opacity(0.28), radius: 12, x: 0, y: 6)
         }
         .buttonStyle(.plain)
         .disabled(isLoading)
@@ -201,9 +260,21 @@ public struct SecondaryButton: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(Theme.Palette.surfaceSecondary)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.40), Theme.Palette.separator.opacity(0.45)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.8
+                    )
+            )
             .foregroundStyle(Theme.Palette.textPrimary)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 5)
         }
         .buttonStyle(.plain)
     }
@@ -225,7 +296,9 @@ public struct StatusPill: View {
             .font(Theme.Font.caption)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(color.opacity(0.14))
+            .background(.ultraThinMaterial, in: Capsule())
+            .background(color.opacity(0.16), in: Capsule())
+            .overlay(Capsule().strokeBorder(color.opacity(0.30), lineWidth: 0.6))
             .foregroundStyle(color)
             .clipShape(Capsule())
     }

@@ -259,18 +259,9 @@ struct InstrumentFirmwareView: View {
 
     private var helpCard: some View {
         Card {
-            VStack(alignment: .leading, spacing: 6) {
-                SectionHeader("说明")
-                Text("当前车型固件来自 `getFirmWareList/redis/{pkeCode}` / `getFirmWareHistory/{pkeCode}` 的 `LCM固件` 分组，不需要扫码。")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                Text("如果该车型没有 LCM 版本，再扫描仪表升级界面的二维码：`machinetype` 会用于 `getInstrumentList?firmware=<machinetype>`。")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                Text("刷写仪表前请保持车辆上电、手机与仪表距离 2 米内。")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
+            Text("刷写仪表前请保持车辆上电、手机与仪表距离 2 米内。")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Palette.textSecondary)
         }
     }
 
