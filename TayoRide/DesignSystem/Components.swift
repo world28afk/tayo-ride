@@ -44,14 +44,7 @@ public struct Card<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                ZStack {
-                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                        .fill(Theme.Palette.surface.opacity(0.35))
-                }
-            }
+            .liquidGlassBackground(cornerRadius: Theme.Radius.md)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
@@ -260,12 +253,12 @@ public struct SecondaryButton: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .liquidGlassBackground(cornerRadius: Theme.Radius.md, tint: UIColor(Theme.Palette.surface.opacity(0.18)))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .strokeBorder(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.40), Theme.Palette.separator.opacity(0.45)],
+                            colors: [Color.white.opacity(0.55), Theme.Palette.separator.opacity(0.35)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
@@ -296,8 +289,7 @@ public struct StatusPill: View {
             .font(Theme.Font.caption)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(.ultraThinMaterial, in: Capsule())
-            .background(color.opacity(0.16), in: Capsule())
+            .liquidGlassBackground(cornerRadius: 999, tint: color.opacity(0.18))
             .overlay(Capsule().strokeBorder(color.opacity(0.30), lineWidth: 0.6))
             .foregroundStyle(color)
             .clipShape(Capsule())

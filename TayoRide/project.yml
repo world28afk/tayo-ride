@@ -9,6 +9,9 @@ options:
 packages:
   TayoCore:
     path: Packages/TayoCore
+  LiquidGlassKit:
+    url: https://github.com/DnV1eX/LiquidGlassKit
+    from: 1.0.1
 
 settings:
   base:
@@ -41,6 +44,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     dependencies:
       - package: TayoCore
+      - package: LiquidGlassKit
       - target: TayoBroadcast
         embed: true
 
