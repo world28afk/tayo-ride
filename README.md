@@ -7,7 +7,7 @@
 - 目标平台：iOS 17+
 - 技术栈：SwiftUI + CoreBluetooth + MapKit + Swift Package
 - 视觉：九号式浅色留白、红色主强调、品牌字背板车辆 Hero、轻量卡片
-- 状态：0.4.0，云端接口 / BLE / 固件 / 轨迹已打通；4G 指令层已定位到登录帧与 RSA 包络
+- 状态：0.4.1，云端接口 / BLE / 固件 / 轨迹 / 4G 远控（上锁、解锁、寻车、刷新）全部打通
 
 ---
 
@@ -133,19 +133,25 @@ pke=PKE1234567890AB  mcuid=a1b2c3d4e5f60718293a4b5c6d7e8f90  random=1a2b3c4d
 signature=05ecb06d2ba643ba6231f70c6553ceff
 ```
 
-### 4G 远控帧（已从 1.67 二进制还原）
+### 4G 远控帧（1.67 二进制还原 + 真车实测）
 
 ```
-登录   *UL,<userCode>,3456788,113.114227,22.561628#
-握手   socket 回 *UL,...,OK#*BR,1#，再发指令
-指令   *AH,<mark><userCode>,<pkeCode>,<random>,<enc3>#
-加密   DYEncryptor → RSA/PKCS#1 v1.5 → 256 字节原始数据写 socket
-mark   *ULoc, 上锁 / *UClear, 解锁 / *UChase, 寻车 / *UF, 闪灯 / *RE, 刷新
+登录   *UL,<userCode>,<uuid>,113.114227,22.561628,<random>,<enc3>,<1.67>#
+确认   服务端回显登录帧 + ,OK#，随后 *BR,1#（收到才允许发指令）
+指令   <mark><userCode>,<pkeCode>,<random>,<enc3>#      ← 没有 *AH 前缀
+加密   整帧 RSA/PKCS#1 v1.5 → 256 字节原始数据写 socket
+回包   *AM,1,1# 上锁 / *AM,2,1# 解锁 / *AM,3,1# 寻车 / *AM,7,1# 刷新
+mark   *ULoc, 上锁 / *UClear, 解锁 / *UF, 寻车 / *RE, 刷新
 ```
 
-当前代码已修正登录帧与 `*AH` 包络。RSA 公钥的静态字符串在官方二进制 `__DATA` 尾部被截断，尚未恢复完整模数；4G 指令仍以明文发送，等待补齐公钥后启用 RSA。ShiRide 1.3.28 的同类实现把包构建放在 `libc9x.so`（JNI `q0/q5`），可作为下一步交叉验证。
+`enc3 = AES128ECB("yyyyMMddHHmmssSS"@+8, key = AES128ECB(mcuid, "TAYOBTa1YCWc2gTS") 的 12..16 字节与 random 异或)`。
 
-细节：[03-BLE协议规范](docs/03-BLE协议规范.md) · [04-云端API规范](docs/04-云端API规范.md) · [09-维护记录](docs/09-维护记录与路线图.md)
+已用真实账号 + 在线车辆对服务端逐帧验证：上锁、解锁、寻车、刷新全部返回 `*AM`，
+同一连接可连续下发。RSA 公钥（RSA-2048，SPKI 294 字节，模数 `a36cccda8f76fa79…`）
+已从污染过的 `__DATA` 字符串中去噪恢复。三处历史错误：登录帧缺 UUID/random/enc3/版本、
+指令多包一层 `*AH,`、寻车误用 BLE 的 `*UChase,`。
+
+细节：[12-4G远控协议](docs/12-4G远控协议.md) · [03-BLE协议规范](docs/03-BLE协议规范.md) · [04-云端API规范](docs/04-云端API规范.md)
 
 ---
 
@@ -169,7 +175,7 @@ mark   *ULoc, 上锁 / *UClear, 解锁 / *UChase, 寻车 / *UF, 闪灯 / *RE, �
 | ECU/PKE WiFi OTA | 🟡 默认演练模式 |
 | 息屏导航 | ✅ |
 | 投屏到实车仪表 | 🟡 预留适配点 |
-| 4G 指令 | 🟡 登录/包络已修，RSA 公钥待补齐 |
+| 4G 指令 | ✅ 上锁 / 解锁 / 寻车 / 刷新，真车实测 |
 
 完整缺口见 [docs/09](docs/09-维护记录与路线图.md)。
 

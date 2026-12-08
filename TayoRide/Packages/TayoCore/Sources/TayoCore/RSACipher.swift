@@ -14,8 +14,12 @@ public enum RSACipher {
         case tooLong
     }
 
-    /// 从 IPA 提取的公钥（base64 SPKI，已按 DER 长度裁剪为 294 字节）。
-    public static let publicKeyBase64 = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo2zM2o92+nnaCrBpst+uscIpU9n6eiBIFu6131I+rCu6edcBptmKUCtXL8yKtVDKRgbawO4F7E03YFy6+IbKxpZrtZueptSSxwxqFUD5065BDjxqu7m+jbUvgljsCjeqE6jg17vmdNy2HOi8mfLzH+ERnlHJCgw/hnfys9jYeae75BpwQzFFBqr/VXQ4VNjokjpPLDxQOWWaXsJ2nY/v2U6FsD1d1zikyzajon+E68gisjP4nNhSjE2c99J3bpN43EVK/9anvLat1yGfhipCalqf6EuF0j0fM73vHC29KzotFIGYQlGYfO60mEYJUPFOA+vXUiOdBirD20s6kj+f/hnfys9j"
+    /// 从官方 1.67 二进制恢复的公钥（SPKI DER，294 字节，RSA-2048，e=65537）。
+    ///
+    /// 官方 `DYEncryptor` 在 `__DATA` 里存的是一段被拼接/污染过的 base64，
+    /// 这里保存的是去噪后重新编码的完整 DER，模数为
+    /// `a36cccda8f76fa79…`（见 `analysis/4g_rsa_public.der`）。
+    public static let publicKeyBase64 = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo2zM2o92+nnaCrBpst+uscIpU9n6eiBIFu6131I+rCu6edcBptmKUCtXL8yKtVDKRgbawO4F7E03YFy6+IbKxpZrtZueptSSxwxqFUD5065BDjxqu7m+jbUvgljsCjeqE6jg17vmdNy2HOi8mfLzH+ERnlHJCgw/Yeae75BpwQzFFBqr/VXQ4VNjokjpPLDxQOWWaXsJ2nY/v2U6FsD1d1zikyzajon+E68gisjP4nNhSjE2c99J3bpN43EVK/9anvLat1yGfhipCalqf6EuF0j0fM73vHC29KzotFIGYQlGYfO60mEYJUPFOA+vXUiOdBirD20s6kj+f/1FKTi5cwIDAQAB"
 
     /// PKCS#1 最大明文长度：blockSize - 11（2048 位 = 245）。
     public static let maxPlaintext = 245

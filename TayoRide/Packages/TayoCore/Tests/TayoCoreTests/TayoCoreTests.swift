@@ -270,37 +270,100 @@ final class JWTTests: XCTestCase {
 
 final class CarSocketFrameTests: XCTestCase {
 
+    private let mcuid = "00112233445566778899AABBCCDDEEFF"
+
     func testCommandFrameShape() throws {
         let frame = try CarSocketFrames.command(
-            mark: "*ULoc,",
+            mark: .lock,
             userCode: "Z1",
             pkeCode: "PKE1",
-            mcuid: "B9FD892D9A5D95493AE84CB0E81E9AB1",
+            mcuid: mcuid,
             random: "A1B2C3D4",
             date: Date(timeIntervalSince1970: 0)
         )
-        XCTAssertTrue(frame.hasPrefix("*AH,*ULoc,Z1,PKE1,"))
+        // 指令帧没有 *AH 前缀：`*ULoc,<userCode>,<pkeCode>,<random>,<enc3>#`
+        XCTAssertTrue(frame.hasPrefix("*ULoc,Z1,PKE1,A1B2C3D4,"))
         XCTAssertTrue(frame.hasSuffix("#"))
-        // enc2 / enc3 都是 32 个十六进制字符
         let parts = frame.dropLast().split(separator: ",")
-        XCTAssertEqual(parts.count, 6)
-        XCTAssertEqual(parts.suffix(2).map(\.count), [32, 32])
+        XCTAssertEqual(parts.count, 5)
+        XCTAssertEqual(parts.last?.count, 32)
+    }
+
+    func testCommandMarksAndActions() throws {
+        XCTAssertEqual(CarSocketFrames.Mark.lock.rawValue, "*ULoc,")
+        XCTAssertEqual(CarSocketFrames.Mark.unlock.rawValue, "*UClear,")
+        XCTAssertEqual(CarSocketFrames.Mark.find.rawValue, "*UF,")
+        XCTAssertEqual(CarSocketFrames.Mark.refresh.rawValue, "*RE,")
+        XCTAssertEqual(CarSocketFrames.Mark.lock.action, 1)
+        XCTAssertEqual(CarSocketFrames.Mark.unlock.action, 2)
+        XCTAssertEqual(CarSocketFrames.Mark.find.action, 3)
+        XCTAssertEqual(CarSocketFrames.Mark.refresh.action, 7)
     }
 
     func testLoginFrameShape() throws {
         let frame = try CarSocketFrames.login(
             userCode: "Z1",
             uuid: "DEVICE",
-            mcuid: "B9FD892D9A5D95493AE84CB0E81E9AB1",
-            appVersion: "1.67"
+            mcuid: mcuid,
+            appVersion: "1.67",
+            random: "A1B2C3D4",
+            date: Date(timeIntervalSince1970: 0)
         )
-        XCTAssertEqual(frame, "*UL,Z1,3456788,113.114227,22.561628#")
+        XCTAssertTrue(frame.hasPrefix("*UL,Z1,DEVICE,113.114227,22.561628,A1B2C3D4,"))
+        XCTAssertTrue(frame.hasSuffix(",1.67#"))
+        let parts = frame.dropLast().split(separator: ",")
+        XCTAssertEqual(parts.count, 8)
+        XCTAssertEqual(parts[6].count, 32)
+    }
+
+    func testEncryptedFieldsAreDeterministic() throws {
+        let fields = try CarSocketFrames.encryptedFields(
+            mcuid: mcuid,
+            random: "A1B2C3D4",
+            date: Date(timeIntervalSince1970: 0)
+        )
+        // 已知答案向量（与 Python 参考实现、真机回包一致）
+        XCTAssertEqual(fields.enc1, "2280f4aefe8123f0b60d85619e118e78")
+        XCTAssertEqual(fields.enc2, "2280f4aefe8123f0b60d85613fa34dac")
+        XCTAssertEqual(fields.enc3, "f1c91b85a586de60911b9dbe1a94cea5")
+        let again = try CarSocketFrames.encryptedFields(
+            mcuid: mcuid,
+            random: "A1B2C3D4",
+            date: Date(timeIntervalSince1970: 0)
+        )
+        XCTAssertEqual(fields.enc1, again.enc1)
+        XCTAssertEqual(fields.enc2, again.enc2)
+        XCTAssertEqual(fields.enc3, again.enc3)
+    }
+
+    func testTimestampIsSixteenChars() {
+        XCTAssertEqual(CarSocketFrames.timestamp(Date(timeIntervalSince1970: 0)), "1970010108000000")
     }
 
     func testLockStateMapping() {
         XCTAssertEqual(CarSocketFrames.lockState(from: "*AM,1,1#"), true)
         XCTAssertEqual(CarSocketFrames.lockState(from: "*AM,2,1#"), false)
         XCTAssertNil(CarSocketFrames.lockState(from: "*AM,1,0#"))
+        XCTAssertTrue(CarSocketFrames.succeeded("*AM,3,1#", action: 3))
+        XCTAssertFalse(CarSocketFrames.failed("*AM,7,1#"))
+        XCTAssertTrue(CarSocketFrames.failed("*AM,7,0#", action: 7))
+    }
+}
+
+final class RSACipherTests: XCTestCase {
+
+    /// 公钥必须是与 `analysis/4g_rsa_public.der` 一致的完整 294 字节 SPKI。
+    func testPublicKeyDERIntegrity() throws {
+        let data = try XCTUnwrap(Data(base64Encoded: RSACipher.publicKeyBase64))
+        XCTAssertEqual(data.count, 294)
+        // SEQUENCE + RSA 2048 + e=65537(02 03 01 00 01)
+        XCTAssertEqual(Array(data.prefix(4)), [0x30, 0x82, 0x01, 0x22])
+        XCTAssertEqual(Array(data.suffix(5)), [0x02, 0x03, 0x01, 0x00, 0x01])
+    }
+
+    func testCiphertextLength() throws {
+        let cipher = try RSACipher.encrypt(Data("*ULoc,Z1,PKE1,A1B2C3D4,00112233445566778899AABBCCDDEEFF#".utf8))
+        XCTAssertEqual(cipher.count, 256)
     }
 }
 

@@ -129,7 +129,7 @@ struct VehicleLocationView: View {
         }
     }
 
-    /// 鸣笛寻车：优先 BLE；未连接时走 4G 远控 `*UChase,`。
+    /// 鸣笛寻车：优先 BLE（`*UChase,`）；未连接时走 4G 远控（`*UF,`）。
     private func findCar() {
         Task {
             if env.ble.state.isReady {

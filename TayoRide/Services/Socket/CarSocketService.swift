@@ -3,13 +3,16 @@ import Combine
 import Network
 import TayoCore
 
-/// 4G 远控 socket。
+/// 4G 远控 socket（`www.sharpon.com:4510`）。
 ///
-/// 原 App `ClientSocket` 连接 `www.sharpon.com:4510`：
-/// 1. TCP 建立后发登录帧（`*UL,...#`），整帧 RSA/PKCS#1 加密成 256 字节；
-/// 2. 服务端回明文，`#` 结尾；
-/// 3. 指令（`*ULoc,` / `*UClear,` / `*UChase,`）同样整帧 RSA 后写入；
-/// 4. 回包 `*AM,<action>,1#` 表示成功，`*AM,1,1#` 上锁、`*AM,2,1#` 解锁。
+/// 时序（实测通过）：
+/// 1. TCP 建立后发登录帧，整帧 `RSA/PKCS#1 v1.5` 加密成 256 字节；
+/// 2. 服务端回显登录帧 + `,OK#`，随后回 `*BR,1#` —— 收到 `*BR,1#` 才算绑定完成；
+/// 3. 指令帧同样是 RSA 后整帧写入，服务端先回显 + `,OK#`，再回 `*AM,<action>,1#`：
+///    `*AM,1,1#` 上锁 / `*AM,2,1#` 解锁 / `*AM,3,1#` 寻车 / `*AM,7,1#` 刷新；
+/// 4. 同一连接可以连续下发多条指令，不需要重连。
+///
+/// 关键点：指令帧**没有** `*AH,` 前缀，`*AH` 会导致服务端只回 `*BR,1#` 而不再执行。
 @MainActor
 final class CarSocketService: ObservableObject {
 
@@ -62,7 +65,7 @@ final class CarSocketService: ObservableObject {
     private var loginContext: (userCode: String, uuid: String, mcuid: String, appVersion: String)?
     private var isLoggingIn = false
     private var isReading = false
-    /// 服务端 `*BR,1#` 之后才允许发指令（官方/ShiRide 都是这个顺序）。
+    /// 服务端 `*BR,1#` 之后才允许发指令。
     private var handshakeReady = false
 
     var isReady: Bool { state == .ready }
@@ -79,9 +82,22 @@ final class CarSocketService: ObservableObject {
         if state == .ready { return }
         if case .connecting = state {
             try await waitForLogin()
-            return
+            if state == .ready { return }
         }
-        try await open()
+        // 服务端偶尔会吞掉第一次连接，重试一次再报错。
+        var lastError: Error = SocketError.loginFailed
+        for attempt in 0..<2 {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 800_000_000)
+            }
+            do {
+                try await open()
+                if state == .ready { return }
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
     }
 
     private func open() async throws {
@@ -102,6 +118,7 @@ final class CarSocketService: ObservableObject {
         }
         connection.start(queue: queue)
         try await waitForLogin()
+        guard state == .ready else { throw SocketError.loginFailed }
     }
 
     private func handle(state: NWConnection.State) {
@@ -112,7 +129,11 @@ final class CarSocketService: ObservableObject {
             self.state = .failed(error.localizedDescription)
             failWaiters(SocketError.sendFailed(error.localizedDescription))
         case .cancelled:
-            if self.state != .failed("") { self.state = .idle }
+            if case .failed = self.state {
+                // 保留失败原因，不要被 cancelled 覆盖成“未连接”。
+            } else {
+                self.state = .idle
+            }
         default:
             break
         }
@@ -130,6 +151,7 @@ final class CarSocketService: ObservableObject {
             )
             try write(frame)
         } catch {
+            isLoggingIn = false
             state = .failed(error.localizedDescription)
             failWaiters(error)
         }
@@ -139,7 +161,7 @@ final class CarSocketService: ObservableObject {
         try await withCheckedThrowingContinuation { continuation in
             loginWaiters.append(continuation)
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
                 if !self.loginWaiters.isEmpty {
                     self.state = .failed("登录超时")
                     self.resumeLoginWaiters(throwing: SocketError.loginFailed)
@@ -162,17 +184,17 @@ final class CarSocketService: ObservableObject {
 
     // MARK: - 指令
 
-    /// 发送一条指令并等待对应 `*AM` 回包。
+    /// 发送一条指令并等待对应的 `*AM,<action>,1#`。
     func send(
-        mark: String,
-        action: Int,
+        mark: CarSocketFrames.Mark,
         userCode: String,
         pkeCode: String,
         mcuid: String,
-        timeout: TimeInterval = 15
+        timeout: TimeInterval = 20
     ) async throws -> String {
         guard state == .ready else { throw SocketError.notReady }
         guard handshakeReady else { throw SocketError.loginFailed }
+        let action = mark.action
         let frame = try CarSocketFrames.command(
             mark: mark,
             userCode: userCode,
@@ -204,48 +226,24 @@ final class CarSocketService: ObservableObject {
 
     /// 远程上锁。
     func lock(userCode: String, pkeCode: String, mcuid: String) async throws {
-        _ = try await send(
-            mark: "*ULoc,",
-            action: 1,
-            userCode: userCode,
-            pkeCode: pkeCode,
-            mcuid: mcuid
-        )
+        _ = try await send(mark: .lock, userCode: userCode, pkeCode: pkeCode, mcuid: mcuid)
         remoteLocked = true
     }
 
     /// 远程解锁。
     func unlock(userCode: String, pkeCode: String, mcuid: String) async throws {
-        _ = try await send(
-            mark: "*UClear,",
-            action: 2,
-            userCode: userCode,
-            pkeCode: pkeCode,
-            mcuid: mcuid
-        )
+        _ = try await send(mark: .unlock, userCode: userCode, pkeCode: pkeCode, mcuid: mcuid)
         remoteLocked = false
     }
 
-    /// 远程寻车。
+    /// 远程寻车（4G 用 `*UF,`，不是 BLE 通道的 `*UChase,`）。
     func chase(userCode: String, pkeCode: String, mcuid: String) async throws {
-        _ = try await send(
-            mark: "*UChase,",
-            action: 5,
-            userCode: userCode,
-            pkeCode: pkeCode,
-            mcuid: mcuid
-        )
+        _ = try await send(mark: .find, userCode: userCode, pkeCode: pkeCode, mcuid: mcuid)
     }
 
     /// 刷新车辆状态（服务端会回推状态帧）。
     func refresh(userCode: String, pkeCode: String, mcuid: String) async throws {
-        _ = try await send(
-            mark: "*RE,",
-            action: 0,
-            userCode: userCode,
-            pkeCode: pkeCode,
-            mcuid: mcuid
-        )
+        _ = try await send(mark: .refresh, userCode: userCode, pkeCode: pkeCode, mcuid: mcuid)
     }
 
     func disconnect() {
@@ -263,10 +261,14 @@ final class CarSocketService: ObservableObject {
 
     private func write(_ frame: String) throws {
         guard let connection else { throw SocketError.notReady }
-        // 登录帧是明文；指令帧官方还会做 RSA（DYEncryptor）后再写。
-        // 这里先按明文发送，保留 lastMessage 便于对照服务端回包。
-        let plain = Data(frame.utf8)
-        connection.send(content: plain, completion: .contentProcessed { [weak self] error in
+        // 旧实现明文发送；服务端只对 RSA 包执行，明文指令会静默丢弃。
+        let payload: Data
+        do {
+            payload = try RSACipher.encrypt(Data(frame.utf8))
+        } catch {
+            throw SocketError.sendFailed("RSA 加密失败：\(error)")
+        }
+        connection.send(content: payload, completion: .contentProcessed { [weak self] error in
             if let error {
                 Task { @MainActor in
                     self?.state = .failed(error.localizedDescription)
@@ -312,39 +314,45 @@ final class CarSocketService: ObservableObject {
 
     private func handle(message: String) {
         lastMessage = message
-        if message.contains("*BR,1#") {
+
+        if message.contains("*BR,1") {
             handshakeReady = true
-        }
-        if isLoggingIn {
-            if message.contains("FAIL") {
+            if isLoggingIn {
                 isLoggingIn = false
-                state = .failed("登录被拒绝")
-                resumeLoginWaiters(throwing: SocketError.loginFailed)
-                return
-            }
-            if message.contains("*BR,1#") {
-                isLoggingIn = false
+                state = .ready
+                resumeLoginWaiters()
+            } else if state == .connecting {
                 state = .ready
                 resumeLoginWaiters()
             }
             return
         }
-        if handshakeReady, state == .connecting {
-            state = .ready
-            resumeLoginWaiters()
+
+        if message.contains("FAIL") {
+            if isLoggingIn {
+                isLoggingIn = false
+                state = .failed("登录被拒绝")
+                resumeLoginWaiters(throwing: SocketError.loginFailed)
+            }
+            if let waiter = commandWaiter {
+                commandWaiter = nil
+                waiter.continuation.resume(throwing: SocketError.sendFailed("指令失败"))
+            }
+            return
         }
+
         if let locked = CarSocketFrames.lockState(from: message) {
             remoteLocked = locked
         }
-        if let waiter = commandWaiter {
-            if CarSocketFrames.succeeded(message, action: waiter.action)
-                || message.contains("FAIL") {
-                commandWaiter = nil
-                if message.contains("FAIL") {
-                    waiter.continuation.resume(throwing: SocketError.sendFailed("指令失败"))
-                } else {
-                    waiter.continuation.resume(returning: message)
-                }
+
+        if let waiter = commandWaiter,
+           let result = CarSocketFrames.action(from: message),
+           result.action == waiter.action {
+            commandWaiter = nil
+            if result.success {
+                waiter.continuation.resume(returning: message)
+            } else {
+                waiter.continuation.resume(throwing: SocketError.sendFailed("\(CarSocketFrames.Mark.allCases.first { $0.action == waiter.action }?.displayName ?? "指令")失败"))
             }
         }
     }
