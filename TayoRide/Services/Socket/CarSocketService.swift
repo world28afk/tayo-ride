@@ -62,6 +62,8 @@ final class CarSocketService: ObservableObject {
     private var loginContext: (userCode: String, uuid: String, mcuid: String, appVersion: String)?
     private var isLoggingIn = false
     private var isReading = false
+    /// 服务端 `*BR,1#` 之后才允许发指令（官方/ShiRide 都是这个顺序）。
+    private var handshakeReady = false
 
     var isReady: Bool { state == .ready }
 
@@ -85,6 +87,7 @@ final class CarSocketService: ObservableObject {
     private func open() async throws {
         disconnect()
         state = .connecting
+        handshakeReady = false
         buffer.removeAll()
         let connection = NWConnection(
             host: NWEndpoint.Host(host),
@@ -169,6 +172,7 @@ final class CarSocketService: ObservableObject {
         timeout: TimeInterval = 15
     ) async throws -> String {
         guard state == .ready else { throw SocketError.notReady }
+        guard handshakeReady else { throw SocketError.loginFailed }
         let frame = try CarSocketFrames.command(
             mark: mark,
             userCode: userCode,
@@ -250,6 +254,7 @@ final class CarSocketService: ObservableObject {
         state = .idle
         isLoggingIn = false
         isReading = false
+        handshakeReady = false
         buffer.removeAll()
         failWaiters(SocketError.notReady)
     }
@@ -307,16 +312,26 @@ final class CarSocketService: ObservableObject {
 
     private func handle(message: String) {
         lastMessage = message
+        if message.contains("*BR,1#") {
+            handshakeReady = true
+        }
         if isLoggingIn {
-            isLoggingIn = false
             if message.contains("FAIL") {
+                isLoggingIn = false
                 state = .failed("登录被拒绝")
                 resumeLoginWaiters(throwing: SocketError.loginFailed)
                 return
             }
+            if message.contains("*BR,1#") {
+                isLoggingIn = false
+                state = .ready
+                resumeLoginWaiters()
+            }
+            return
+        }
+        if handshakeReady, state == .connecting {
             state = .ready
             resumeLoginWaiters()
-            return
         }
         if let locked = CarSocketFrames.lockState(from: message) {
             remoteLocked = locked
