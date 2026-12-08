@@ -2,15 +2,15 @@ import Foundation
 
 /// 4G 远控 socket 的帧构造。
 ///
-/// 逆向自 `ClientSocket`：
-/// - 登录：`*UL,<userCode>,<idfv>,113.114227,22.561628,<random>,<enc3>,<appVersion>#`
-/// - 指令：`<mark><userCode>,<pkeCode>,<random>,<enc3>`
+/// 逆向自官方 `ClientSocket`：
+/// - 登录：`*UL,<userCode>,3456788,113.114227,22.561628#`
+/// - 指令：`*AH,<mark><userCode>,<pkeCode>,<enc2>,<enc3>#`
 ///   其中 mark 自带逗号，例如 `*ULoc,` / `*UClear,` / `*UChase,`
-/// - `<enc3> = AES128Encrypt(hex("yyyyMMdd"+"HHmmssSS"), key: dataForHexString(enc2))`
-/// - `enc2 = AES128Encrypt2(enc1, key: random)`，enc1 = AES128Encrypt(mcuid, key: "TAYOBTa1YCWc2gTS")
-/// - `AES128Encrypt2` 把 enc1 的第 12..16 字节与 random 的 4 字节逐位异或
+/// - `enc1 = AES128Encrypt(mcuid, key: "TAYOBTa1YCWc2gTS")`
+/// - `enc2 = AES128Encrypt2(enc1, key: random)`（enc1 的 12..16 字节与 random 异或）
+/// - `enc3 = AES128Encrypt("yyyyMMddHHmmssSS", key: enc2)`
 ///
-/// 整帧 UTF-8 后做 RSA/PKCS#1 加密，得到固定 256 字节，直接写入 TCP。
+/// 关键：指令里发的是 **enc2**（32 位十六进制），不是 random。
 public enum CarSocketFrames {
 
     public static let transportKey = "TAYOBTa1YCWc2gTS"
@@ -52,8 +52,8 @@ public enum CarSocketFrames {
         return Hex.encode(data)
     }
 
-    /// 生成 enc3。
-    static func encryptedTimestamp(mcuid: String, random: String, date: Date) throws -> String {
+    /// 生成 enc2 + enc3。
+    static func encryptedFields(mcuid: String, random: String, date: Date) throws -> (enc2: String, enc3: String) {
         guard let mcuidData = Hex.decode(mcuid), mcuidData.count == 16 else {
             throw FrameError.invalidMCUID
         }
@@ -69,7 +69,12 @@ public enum CarSocketFrames {
         guard let cipher = try? AESECB.encrypt(plain, key: key) else {
             throw FrameError.encryptionFailed
         }
-        return Hex.encode(cipher)
+        return (enc2, Hex.encode(cipher))
+    }
+
+    /// 生成 enc3（兼容旧调用）。
+    static func encryptedTimestamp(mcuid: String, random: String, date: Date) throws -> String {
+        try encryptedFields(mcuid: mcuid, random: random, date: date).enc3
     }
 
     /// 登录帧（官方 `-[ClientSocket sendLoginMarkWithLocation:]`）：
@@ -92,8 +97,8 @@ public enum CarSocketFrames {
 
     /// 指令帧。`mark` 必须自带结尾逗号，例如 `*ULoc,`。
     ///
-    /// 官方 `-[ClientSocket send4gMark:]` 先拼
-    /// `"<mark><userCode>,<pkeCode>,<random>,<enc3>"`，
+    /// 官方 `-[ClientSocket send4gMark:]` 拼
+    /// `"<mark><userCode>,<pkeCode>,<enc2>,<enc3>"`，
     /// 再由 `sendMessage:timeOut:tag:` 包成 `*AH,<payload>#`，
     /// 最后用 `DYEncryptor` RSA 加密后写 socket。
     /// 这里返回的是加密前的明文 payload（`*AH,...#`）。
@@ -105,8 +110,8 @@ public enum CarSocketFrames {
         random: String = randomHex(),
         date: Date = Date()
     ) throws -> String {
-        let enc3 = try encryptedTimestamp(mcuid: mcuid, random: random, date: date)
-        return "*AH,\(mark)\(userCode),\(pkeCode),\(random),\(enc3)#"
+        let fields = try encryptedFields(mcuid: mcuid, random: random, date: date)
+        return "*AH,\(mark)\(userCode),\(pkeCode),\(fields.enc2),\(fields.enc3)#"
     }
 
     /// 从服务器明文响应判断锁状态。

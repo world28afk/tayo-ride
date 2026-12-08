@@ -279,10 +279,12 @@ final class CarSocketFrameTests: XCTestCase {
             random: "A1B2C3D4",
             date: Date(timeIntervalSince1970: 0)
         )
-        XCTAssertTrue(frame.hasPrefix("*AH,*ULoc,Z1,PKE1,A1B2C3D4,"))
+        XCTAssertTrue(frame.hasPrefix("*AH,*ULoc,Z1,PKE1,"))
         XCTAssertTrue(frame.hasSuffix("#"))
-        // enc3 = AES(hex("yyyyMMddHHmmssSS"))，16 字节 → 32 个十六进制字符
+        // enc2 / enc3 都是 32 个十六进制字符
         let parts = frame.dropLast().split(separator: ",")
+        XCTAssertEqual(parts.count, 5)
+        XCTAssertEqual(parts[3].count, 32)
         XCTAssertEqual(parts.last?.count, 32)
     }
 

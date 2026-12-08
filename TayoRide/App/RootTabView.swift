@@ -59,6 +59,5 @@ struct RootTabView: View {
                 .tabItem { Label("我的", systemImage: "person.crop.circle.fill") }
                 .tag(Tab.profile)
         }
-        .background(Theme.Palette.background.ignoresSafeArea())
     }
 }

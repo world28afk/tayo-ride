@@ -25,11 +25,11 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
-                    homeHeader
+                VStack(spacing: Theme.Spacing.lg) {
+                    topBar
                     vehicleHero
-                    actionCard
                     metricRow
+                    actionRow
                     tireVoltageCard
                     vehicleModules
                     if model.menu.ota { firmwareBanner }
@@ -40,7 +40,7 @@ struct HomeView: View {
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.xxl)
             }
-            .background(Color.clear)
+            .background(Theme.Palette.background.ignoresSafeArea())
             .refreshable { await model.load(api: env.api, session: env.session) }
             .task { await model.load(api: env.api, session: env.session) }
             .navigationBarHidden(true)
@@ -80,8 +80,8 @@ struct HomeView: View {
 
     // MARK: - 顶部
 
-    private var homeHeader: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.sm) {
+    private var topBar: some View {
+        HStack(spacing: Theme.Spacing.sm) {
             Menu {
                 ForEach(allVehicles) { item in
                     Button {
@@ -97,39 +97,24 @@ struct HomeView: View {
                     }
                 }
             } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        Text(vehicle?.displayName ?? "选择车辆")
-                            .font(.system(size: 23, weight: .bold, design: .rounded))
-                            .foregroundStyle(Theme.Palette.textPrimary)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .bold))
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            Text(vehicle?.displayName ?? "选择车辆")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(Theme.Palette.textPrimary)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
+                        Text(vehicle?.modelName ?? "未绑定")
+                            .font(Theme.Font.caption)
                             .foregroundStyle(Theme.Palette.textSecondary)
                     }
-                    Text(vehicle?.modelName ?? "未绑定车辆")
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Palette.textSecondary)
                 }
             }
 
             Spacer()
-
-            Button {
-                Task { await model.load(api: env.api, session: env.session) }
-            } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(networkColor)
-                        .frame(width: 7, height: 7)
-                    Text(networkShort)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
-                .background(Theme.Palette.surface, in: Capsule())
-            }
-            .buttonStyle(.plain)
 
             NavigationLink {
                 MessageCenterView().environmentObject(env)
@@ -137,17 +122,34 @@ struct HomeView: View {
                 Image(systemName: "bell")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Theme.Palette.textPrimary)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 34, height: 34)
                     .background(Theme.Palette.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                showConnection = true
+            } label: {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(connectionColor)
+                        .frame(width: 7, height: 7)
+                    Text(env.ble.state.isConnected ? "已连接" : "未连接")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Theme.Palette.surface, in: Capsule())
             }
             .buttonStyle(.plain)
         }
         .padding(.top, Theme.Spacing.xs)
     }
 
-    private var networkShort: String {
-        guard let online = telemetry.isOnline else { return "未知" }
-        return online ? "在线" : "离线"
+    private var connectionColor: Color {
+        env.ble.state.isReady ? Theme.Palette.success :
+            (env.ble.state.isConnected ? Theme.Palette.warning : Theme.Palette.textSecondary.opacity(0.4))
     }
 
     // MARK: - 车辆图片
@@ -271,6 +273,13 @@ struct HomeView: View {
                     unit: "kPa",
                     status: tireStatus(telemetry.pressureRear, rated: vehicle?.ratedRearPressure, fallback: 230)
                 )
+                Divider().frame(height: 44)
+                liveMetric(
+                    "电瓶电压",
+                    value: voltageText,
+                    unit: "V",
+                    status: (text: telemetry.voltage == nil ? "--" : "实时", color: Theme.Palette.textSecondary)
+                )
             }
         }
     }
@@ -322,12 +331,12 @@ struct HomeView: View {
 
     /// `getHomeData.istate`：1 = 车辆在线，0 = 离线。
     private var networkText: String {
-        guard let online = telemetry.isOnline else { return "网络未知" }
+        guard let online = telemetry.isPowerOn else { return "网络未知" }
         return online ? "网络在线" : "网络离线"
     }
 
     private var networkColor: Color {
-        guard let online = telemetry.isOnline else { return Theme.Palette.textSecondary }
+        guard let online = telemetry.isPowerOn else { return Theme.Palette.textSecondary }
         return online ? Theme.Palette.success : Theme.Palette.warning
     }
 
@@ -370,149 +379,18 @@ struct HomeView: View {
 
     // MARK: - 操作区
 
-    private var actionCard: some View {
-        VStack(spacing: 16) {
-            HStack(alignment: .top, spacing: 10) {
-                actionCircle("打开座桶", "suitcase.fill", Theme.Palette.accent) {
-                    perform(.seat)
-                }
-
-                VStack(spacing: 7) {
-                    Button {
-                        perform(telemetry.isLocked == false ? .lock : .unlock)
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Theme.Palette.textPrimary, Theme.Palette.textPrimary.opacity(0.82)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                                .frame(width: 76, height: 76)
-                            Image(systemName: "power")
-                                .font(.system(size: 30, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-                        .shadow(color: Color.black.opacity(0.18), radius: 12, x: 0, y: 7)
-                    }
-                    .buttonStyle(.plain)
-
-                    Text(telemetry.isLocked == false ? "点击上锁" : "开锁 / 启动")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                }
-                .frame(maxWidth: .infinity)
-
-                actionCircle("更多功能", "square.grid.2x2.fill", Theme.Palette.accent) {
-                    showSettings = true
-                }
-            }
-
-            Divider().background(Theme.Palette.separator.opacity(0.7))
-
-            HStack(spacing: 0) {
-                smallAction("感应解锁", "lock.open.fill", Theme.Palette.accent) {
-                    showConnection = true
-                }
-                smallAction("用车人", "person.2.fill", Theme.Palette.success) {
-                    showAuth = true
-                }
-                smallAction("闪灯鸣笛", "light.beacon.max.fill", Theme.Palette.warning) {
-                    chase()
-                }
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 18)
-        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.6)
-        )
-        .shadow(color: Color.black.opacity(0.04), radius: 10, x: 0, y: 4)
-    }
-
-    private func actionCircle(
-        _ title: String,
-        _ icon: String,
-        _ color: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 7) {
-                ZStack {
-                    Circle()
-                        .fill(color.opacity(0.14))
-                        .frame(width: 62, height: 62)
-                    Image(systemName: icon)
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(color)
-                }
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func smallAction(
-        _ title: String,
-        _ icon: String,
-        _ color: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 7) {
-                ZStack {
-                    Circle()
-                        .fill(color.opacity(0.12))
-                        .frame(width: 48, height: 48)
-                    Image(systemName: icon)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(color)
-                }
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// 闪灯鸣笛：BLE 优先，未连接时走 4G `*UChase,`。
-    private func chase() {
-        Task {
-            if env.ble.state.isReady {
-                let current = env.session.currentVehicle
-                var user = current?.userCode ?? ""
-                if user.isEmpty, let json = try? await env.api.loadUserCenter() {
-                    user = json.object("data")?.object("myCarData")?.string("userCode", "userID") ?? ""
-                }
-                let pke = current?.pkeCode ?? ""
-                do {
-                    try env.ble.sendAT("*UChase,\(user),\(pke),\(Int(Date().timeIntervalSince1970))")
-                    env.toast = "寻车指令已发送"
-                } catch {
-                    env.toast = error.localizedDescription
-                }
-                return
-            }
-            do {
-                env.toast = "正在通过 4G 发送…"
-                let target = try await env.prepareSocket()
-                try await env.carSocket.chase(
-                    userCode: target.userCode,
-                    pkeCode: target.pkeCode,
-                    mcuid: target.mcuid
-                )
-                env.toast = "寻车指令已发送"
-            } catch {
-                env.toast = error.localizedDescription
+    private var actionRow: some View {
+        Card {
+            LazyVGrid(
+                columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
+                spacing: Theme.Spacing.md
+            ) {
+                actionButton("解锁", "lock.open.fill") { perform(.unlock) }
+                actionButton("上锁", "lock.fill") { perform(.lock) }
+                actionButton("寻车", "location.fill") { showLocation = true }
+                actionButton("座桶", "suitcase.fill") { perform(.seat) }
+                actionButton("油箱盖", "fuelpump.fill") { perform(.fuelTank) }
+                actionButton("授权管理", "person.badge.key.fill") { showAuth = true }
             }
         }
     }
@@ -576,14 +454,9 @@ struct HomeView: View {
     ) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
-                ZStack {
-                    Circle()
-                        .fill(Theme.Palette.accent.opacity(0.12))
-                        .frame(width: 36, height: 36)
-                    Image(systemName: icon)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.accent)
-                }
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.accent)
                 Text(title)
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
@@ -598,7 +471,7 @@ struct HomeView: View {
                         .lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 108, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
             .padding(Theme.Spacing.sm)
             .background(Theme.Palette.surface)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
@@ -636,16 +509,11 @@ struct HomeView: View {
         } label: {
             Card {
                 HStack(spacing: Theme.Spacing.md) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Theme.Palette.accent.opacity(0.14))
-                            .frame(width: 46, height: 46)
-                        Image(systemName: "shippingbox.fill")
-                            .font(.system(size: 21, weight: .semibold))
-                            .foregroundStyle(Theme.Palette.accent)
-                    }
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(Theme.Palette.accent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("发现新的仪表固件")
+                        Text("固件升级")
                             .font(Theme.Font.headline)
                             .foregroundStyle(Theme.Palette.textPrimary)
                         Text("仪表 / ECU / PKE 固件与历史版本")
@@ -669,29 +537,24 @@ struct HomeView: View {
             NavigationLink {
                 NavigationScreen().environmentObject(env)
             } label: {
-                tile("导航", "息屏投屏", "location.north.fill", color: Theme.Palette.accent)
+                tile("导航", "息屏投屏", "location.north.fill")
             }
             .buttonStyle(.plain)
 
             NavigationLink {
                 TrackHistoryView().environmentObject(env)
             } label: {
-                tile("历史轨迹", "近 7 天", "map.fill", color: Theme.Palette.accent)
+                tile("历史轨迹", "近 7 天", "map.fill")
             }
             .buttonStyle(.plain)
         }
     }
 
-    private func tile(_ title: String, _ subtitle: String, _ icon: String, color: Color = Theme.Palette.accent) -> some View {
+    private func tile(_ title: String, _ subtitle: String, _ icon: String) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            ZStack {
-                Circle()
-                    .fill(color.opacity(0.13))
-                    .frame(width: 42, height: 42)
-                Image(systemName: icon)
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(color)
-            }
+            Image(systemName: icon)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Theme.Palette.accent)
             Spacer(minLength: 0)
             Text(title)
                 .font(Theme.Font.headline)
@@ -701,7 +564,7 @@ struct HomeView: View {
                 .foregroundStyle(Theme.Palette.textSecondary)
         }
         .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
         .background(Theme.Palette.surface)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
     }
@@ -712,38 +575,28 @@ struct HomeView: View {
         VStack(spacing: Theme.Spacing.sm) {
             SectionHeader("常用功能")
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: Theme.Spacing.sm) {
-                gridItem("车辆定位", "mappin.and.ellipse", color: Theme.Palette.accent) { showLocation = true }
-                gridItem("车辆设置", "slider.horizontal.3", color: Theme.Palette.accent) { showSettings = true }
-                gridItem("固件中心", "shippingbox", color: Theme.Palette.accent) { showFirmware = true }
-                gridItem("授权管理", "person.badge.key", color: Theme.Palette.success) { showAuth = true }
-                gridItem("骑行轨迹", "chart.bar.xaxis", color: Theme.Palette.warning) { showTracks = true }
-                gridItem("故障诊断", "stethoscope", color: Theme.Palette.warning) { showFaults = true }
+                gridItem("车辆定位", "mappin.and.ellipse") { showLocation = true }
+                gridItem("车辆设置", "slider.horizontal.3") { showSettings = true }
+                gridItem("固件中心", "shippingbox") { showFirmware = true }
+                gridItem("授权管理", "person.badge.key") { showAuth = true }
+                gridItem("骑行轨迹", "chart.bar.xaxis") { showTracks = true }
+                gridItem("故障诊断", "stethoscope") { showFaults = true }
             }
         }
     }
 
-    private func gridItem(
-        _ title: String,
-        _ icon: String,
-        color: Color = Theme.Palette.accent,
-        action: @escaping () -> Void
-    ) -> some View {
+    private func gridItem(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .fill(color.opacity(0.12))
-                        .frame(width: 40, height: 40)
-                    Image(systemName: icon)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(color)
-                }
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Theme.Palette.textPrimary)
                 Text(title)
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
+            .padding(.vertical, Theme.Spacing.md)
             .background(Theme.Palette.surface)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }

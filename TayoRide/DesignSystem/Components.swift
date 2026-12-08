@@ -172,20 +172,9 @@ public struct PrimaryButton: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(
-                LinearGradient(
-                    colors: [Theme.Palette.accent, Theme.Palette.accent.opacity(0.82)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.30), lineWidth: 0.8)
-            )
+            .background(Theme.Palette.accent)
             .foregroundStyle(Theme.Palette.onAccent)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-            .shadow(color: Theme.Palette.accent.opacity(0.28), radius: 12, x: 0, y: 6)
         }
         .buttonStyle(.plain)
         .disabled(isLoading)
