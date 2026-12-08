@@ -174,10 +174,8 @@ public final class AppEnvironment: ObservableObject {
             session.objectWillChange,
             api.objectWillChange,
             fuel.objectWillChange,
-            ble.objectWillChange,
             proximity.objectWillChange,
             navigation.objectWillChange,
-            carSocket.objectWillChange,
             projection.objectWillChange,
             tft.objectWillChange,
             flasher.objectWillChange,
@@ -189,6 +187,15 @@ public final class AppEnvironment: ObservableObject {
                 .sink { [weak self] _ in self?.objectWillChange.send() }
                 .store(in: &cancellables)
         }
+        // BLE / 4G 日志帧很密，节流到 3Hz，避免每一帧都触发全树刷新。
+        ble.objectWillChange
+            .throttle(for: .milliseconds(320), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        carSocket.objectWillChange
+            .throttle(for: .milliseconds(320), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
     }
 
     private static func loadTelemetrySchema() -> TelemetrySchema {
