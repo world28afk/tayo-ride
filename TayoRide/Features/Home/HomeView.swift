@@ -230,29 +230,31 @@ struct HomeView: View {
 
     // MARK: - 快捷操作
 
-    /// 上大：左座桶 / 中电源 / 右油箱盖。
-    /// 下小：蓝牙钥匙 / 授权管理 / 闪灯鸣笛。
+    /// 一个模块、上下两个区：上区座桶 / 电源 / 油箱盖，下区蓝牙钥匙 / 授权管理 / 闪灯鸣笛。
     private var quickActions: some View {
-        VStack(spacing: Theme.Spacing.sm) {
+        VStack(spacing: 0) {
             powerPanel
+            Rectangle()
+                .fill(Theme.Palette.separator)
+                .frame(height: 0.5)
             utilityBar
         }
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
+                .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
+        )
     }
 
     private var powerPanel: some View {
         HStack(alignment: .center, spacing: Theme.Spacing.sm) {
             sideControl("座桶", icon: "suitcase.fill") { perform(.seat) }
             powerControl
-                .frame(width: 134)
+                .frame(width: 148)
             sideControl("油箱盖", icon: "fuelpump.fill") { perform(.fuelTank) }
         }
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.vertical, 18)
-        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
-        )
     }
 
     private func sideControl(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -323,11 +325,6 @@ struct HomeView: View {
             .buttonStyle(.plain)
         }
         .padding(.vertical, 14)
-        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
-        )
     }
 
     private func utilityLabel(_ title: String, icon: String) -> some View {
@@ -427,11 +424,19 @@ struct HomeView: View {
     }
 
     private var rideColumn: some View {
-        VStack(spacing: Theme.Spacing.sm) {
+        VStack(spacing: 0) {
             recentRideCard
+            Rectangle()
+                .fill(Theme.Palette.separator)
+                .frame(height: 0.5)
             totalMileageCard
                 .frame(height: 66)
         }
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
+        )
     }
 
     private var recentRideCard: some View {
@@ -475,11 +480,6 @@ struct HomeView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
-        )
     }
 
     private var rideValue: String {
@@ -526,11 +526,6 @@ struct HomeView: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                    .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
-            )
         }
         .buttonStyle(.plain)
     }
@@ -539,34 +534,38 @@ struct HomeView: View {
 
     private var tireVoltageCard: some View {
         Card {
-            HStack(spacing: 0) {
-                liveMetric(
-                    "前轮胎压",
-                    value: telemetry.pressureFront.map { String(format: "%.0f", $0) } ?? "--",
-                    unit: "kPa",
-                    status: tireStatus(telemetry.pressureFront, rated: vehicle?.ratedFrontPressure, fallback: 195)
-                )
-                Divider().frame(height: 44)
-                liveMetric(
-                    "后轮胎压",
-                    value: telemetry.pressureRear.map { String(format: "%.0f", $0) } ?? "--",
-                    unit: "kPa",
-                    status: tireStatus(telemetry.pressureRear, rated: vehicle?.ratedRearPressure, fallback: 230)
-                )
-                Divider().frame(height: 44)
-                liveMetric(
-                    "油耗",
-                    value: telemetry.averageFuel.map { String(format: "%.1f", $0) } ?? "--",
-                    unit: "L/100km",
-                    status: (text: telemetry.averageFuel == nil ? "--" : "平均", color: Theme.Palette.textSecondary)
-                )
-                Divider().frame(height: 44)
-                liveMetric(
-                    "电瓶电压",
-                    value: voltageText,
-                    unit: "V",
-                    status: (text: telemetry.voltage == nil ? "--" : "实时", color: Theme.Palette.textSecondary)
-                )
+            VStack(spacing: Theme.Spacing.sm) {
+                HStack(spacing: 0) {
+                    liveMetric(
+                        "前轮胎压",
+                        value: telemetry.pressureFront.map { String(format: "%.0f", $0) } ?? "--",
+                        unit: "kPa",
+                        status: tireStatus(telemetry.pressureFront, rated: vehicle?.ratedFrontPressure, fallback: 195)
+                    )
+                    Divider().frame(height: 44)
+                    liveMetric(
+                        "后轮胎压",
+                        value: telemetry.pressureRear.map { String(format: "%.0f", $0) } ?? "--",
+                        unit: "kPa",
+                        status: tireStatus(telemetry.pressureRear, rated: vehicle?.ratedRearPressure, fallback: 230)
+                    )
+                }
+                Divider()
+                HStack(spacing: 0) {
+                    liveMetric(
+                        "油耗",
+                        value: telemetry.averageFuel.map { String(format: "%.1f", $0) } ?? "--",
+                        unit: "L/100km",
+                        status: (text: telemetry.averageFuel == nil ? "--" : "平均", color: Theme.Palette.textSecondary)
+                    )
+                    Divider().frame(height: 44)
+                    liveMetric(
+                        "电瓶电压",
+                        value: voltageText,
+                        unit: "V",
+                        status: (text: telemetry.voltage == nil ? "--" : "实时", color: Theme.Palette.textSecondary)
+                    )
+                }
             }
         }
     }
@@ -592,22 +591,22 @@ struct HomeView: View {
                     .foregroundStyle(status.color)
                     .lineLimit(1)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value)
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                    .font(.system(size: 26, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.Palette.textPrimary)
                     .contentTransition(.numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(unit)
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.Spacing.xs)
+        .padding(.horizontal, Theme.Spacing.sm)
     }
 
     private func tireStatus(_ value: Double?, rated: Double?, fallback: Double) -> (text: String, color: Color) {
