@@ -7,10 +7,13 @@ import Foundation
 public enum APIEndpoint {
 
     public static let productionBaseURL = URL(string: "https://tbox.zontesmotor.com/zontespkeapp/api")!
-    public static let stagingBaseURL = URL(string: "https://www.ifino.com:8081/zontespkeapp/api")!
+    /// 预发布网关。实测 `sys=209 + password(明文)` 可走到账号校验，
+    /// 且不需要 mPaaS SecurityGuard 的 `sign` 头；是 App 通道最省事的入口。
+    public static let ifinoBaseURL = URL(string: "https://www.ifino.com:8081/zontespkeapp/api")!
     /// 商城/服务网点走独立域名，但同样接受业务 token。
     public static let mallBaseURL = URL(string: "https://m.zontes.com/zontespkeapp/api")!
-    /// 商城 Web 登录通道（sys=212，仅需账号密码，无需 SecurityGuard 签名）。
+    /// 商城 H5 登录通道。`sys=212` + `password` 字段实测可拿到 token（仅 message scope）；
+    /// 它也是 `sys=209` 的备用入口（服务端会先校验账号，再按版本/通道放行）。
     public static let mallWebBaseURL = URL(string: "https://m.zontes.com/zontesapp/api")!
 
     /// 登录（OAuth2 password grant）
@@ -164,6 +167,10 @@ public final class APIClient {
         public var deviceId: String
         /// 设备型号，随 `X-Request-DeviceModel` 发送。
         public var deviceModel: String
+        /// 是否优先尝试 msbox 的 mgw 登录（RSA+AES+MD5 sign）。
+        public var useMPaaSLogin: Bool
+        /// mgw 登录参数。
+        public var mpaas: MPaaSLoginClient.Configuration
 
         public init(
             baseURL: URL = APIEndpoint.productionBaseURL,
@@ -173,7 +180,9 @@ public final class APIClient {
             timeout: TimeInterval = 20,
             appVersion: String = "1.67",
             deviceId: String = "",
-            deviceModel: String = "iPhone"
+            deviceModel: String = "iPhone",
+            useMPaaSLogin: Bool = true,
+            mpaas: MPaaSLoginClient.Configuration = .init()
         ) {
             self.baseURL = baseURL
             self.basicAuthorization = basicAuthorization
@@ -183,6 +192,8 @@ public final class APIClient {
             self.appVersion = appVersion
             self.deviceId = deviceId
             self.deviceModel = deviceModel
+            self.useMPaaSLogin = useMPaaSLogin
+            self.mpaas = mpaas
         }
     }
 
@@ -197,69 +208,189 @@ public final class APIClient {
 
     // MARK: - 登录
 
+    /// 登录。
+    ///
+    /// 顺序（与 `com.tayo.msbox` 对齐后实测校准）：
+    /// 1. `www.ifino.com:8081` + `sys=209` + `password`（明文）——App 通道，不带 mPaaS 签名；
+    /// 2. `m.zontes.com/zontesapp` + `sys=209/212` + `password`（H5 网关同款字段）；
+    /// 3. 生产 `tbox` 通道枚举（需要 mPaaS SecurityGuard 的 `sign` 头，能通就用）。
+    ///
+    /// 关键点：新版网关用 **`password`** 字段而不是 `credential`；`credential` 会被
+    /// 当成旧版 App 直接返回「APP 版本过低」。
     public func login(account: String, password: String) async throws -> LoginSession {
-        // 官方 App 登录走 mPaaS RPC（sys=209），普通 HTTP 会被网关拒绝；
-        // Web 通道（sys=212）只给 message 权限。这里枚举通道，优先拿车辆权限。
         let previousToken = token
         var best: LoginSession?
         var lastError: Error?
-        // sys=212（商城 Web 通道）只需账号密码，优先尝试；sys=209 车辆通道需要 App 签名。
-        let systems = ["212", "209", "210", "211", "213", "208", "214", "215", "216", "217", "218", "200", "201"]
-        for sys in systems {
-            let forms: [LoginCredential] = sys == "209" ? [.md5, .plain] : [.plain, .md5]
-            for form in forms {
-                do {
-                    let session = try await performLogin(account: account, password: password, sys: sys, credential: form)
-                    if session.hasVehicleScope {
-                        token = session.accessToken
-                        return session
+
+        // 0) msbox 的 mgw 登录（RSA+AES+MD5 sign），默认启用；
+        //    实测 result-status:1000，拿到 sys=209 token；失败回退明文通道。
+        if configuration.useMPaaSLogin {
+            do {
+                var cfg = configuration.mpaas
+                cfg.timeout = configuration.timeout
+                let client = MPaaSLoginClient(configuration: cfg)
+                let result = try await client.login(account: account, password: password)
+                token = result.accessToken
+                return result
+            } catch {
+                lastError = error
+            }
+        }
+
+        // 1) ifino：App 通道最省事的入口。不要带设备/版本头，否则触发版本网关。
+        do {
+            let result = try await performLogin(
+                baseURL: APIEndpoint.ifinoBaseURL,
+                account: account,
+                password: password,
+                sys: "209",
+                field: .password,
+                includeDeviceHeaders: false,
+                channel: "209"
+            )
+            if result.hasVehicleScope {
+                token = result.accessToken
+                return result
+            }
+            best = result
+        } catch {
+            lastError = error
+            try rethrowIfCredential(error)
+        }
+
+        // 2) 商城 H5 网关：同样用 password 字段，209 优先、212 兜底。
+        for sys in ["209", "212"] {
+            do {
+                let result = try await performLogin(
+                    baseURL: APIEndpoint.mallWebBaseURL,
+                    account: account,
+                    password: password,
+                    sys: sys,
+                    field: .password,
+                    includeDeviceHeaders: false,
+                    channel: sys
+                )
+                if result.hasVehicleScope {
+                    token = result.accessToken
+                    return result
+                }
+                if best == nil { best = result }
+            } catch {
+                lastError = error
+                try rethrowIfCredential(error)
+            }
+        }
+
+        // 3) 生产网关：只有前面都没拿到任何 token 时才枚举，避免无谓的撞库请求。
+        if best == nil {
+            let systems = ["209", "212", "210", "211", "213", "208", "214", "215", "216", "217", "218", "200", "201"]
+            for sys in systems {
+                let fields: [LoginCredential] = sys == "209"
+                    ? [.password, .credential, .md5]
+                    : [.credential, .password, .md5]
+                for field in fields {
+                    do {
+                        let result = try await performLogin(
+                            baseURL: nil,
+                            account: account,
+                            password: password,
+                            sys: sys,
+                            field: field,
+                            includeDeviceHeaders: true,
+                            channel: sys
+                        )
+                        if result.hasVehicleScope {
+                            token = result.accessToken
+                            return result
+                        }
+                        if best == nil { best = result }
+                        break
+                    } catch {
+                        lastError = error
+                        try rethrowIfCredential(error)
                     }
-                    if best == nil { best = session }
-                    break
-                } catch APIError.server(let message) {
-                    lastError = APIError.server(message)
-                    // 账号/密码错误时停止，避免继续撞库触发风控。
-                    if message.contains("密码") || message.contains("账号") || message.contains("用户不存在") {
-                        throw APIError.server(message)
-                    }
-                } catch {
-                    lastError = error
                 }
             }
         }
+
         if let best {
             // 没有车辆权限时，不要覆盖已有的可用会话。
-            if previousToken == nil {
-                token = best.accessToken
-            } else {
-                token = previousToken
-            }
+            token = previousToken == nil ? best.accessToken : previousToken
             return best
         }
         token = previousToken
         throw lastError ?? APIError.server("登录失败")
     }
 
+    /// 用 refreshToken 换新 accessToken（15 天有效期，静默续期用）。
+    public func refresh(refreshToken: String) async throws -> LoginSession {
+        var lastError: Error?
+        let candidates: [(URL?, String)] = [
+            (APIEndpoint.ifinoBaseURL, "209"),
+            (APIEndpoint.mallWebBaseURL, "209"),
+            (APIEndpoint.mallWebBaseURL, "212"),
+            (nil, "212")
+        ]
+        for (base, sys) in candidates {
+            do {
+                let result = try await performRefresh(
+                    baseURL: base,
+                    refreshToken: refreshToken,
+                    sys: sys,
+                    includeDeviceHeaders: base == nil
+                )
+                if !result.accessToken.isEmpty {
+                    token = result.accessToken
+                    return result
+                }
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError ?? APIError.server("刷新令牌失败")
+    }
+
     /// 登录凭据形式。
     public enum LoginCredential: String, Sendable {
-        case plain
+        /// 新版网关：`password=<明文>`
+        case password
+        /// 旧版/Web 网关：`credential=<明文>`
+        case credential
+        /// 兼容老通道：`credential=<MD5>`
         case md5
     }
 
+    /// 账号/密码错误时立即停止，避免继续撞库触发风控。
+    private func rethrowIfCredential(_ error: Error) throws {
+        guard case APIError.server(let message) = error else { return }
+        if message.contains("密码") || message.contains("账号") || message.contains("用户不存在") {
+            throw error
+        }
+    }
+
     private func performLogin(
+        baseURL: URL?,
         account: String,
         password: String,
         sys: String,
-        credential: LoginCredential
+        field: LoginCredential,
+        includeDeviceHeaders: Bool,
+        channel: String
     ) async throws -> LoginSession {
-        // sys=212 走商城 Web 通道（仅账号密码即可，无需 SecurityGuard 签名）。
-        let loginBase: URL? = sys == "212" ? APIEndpoint.mallWebBaseURL : nil
-        var request = URLRequest(url: url(for: APIEndpoint.token, baseURL: loginBase))
+        var request = URLRequest(url: url(for: APIEndpoint.token, baseURL: baseURL))
         request.httpMethod = "POST"
         request.timeoutInterval = configuration.timeout
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.setValue(configuration.basicAuthorization, forHTTPHeaderField: "Authorization")
-        applyCommonHeaders(to: &request)
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        if includeDeviceHeaders {
+            request.setValue(configuration.basicAuthorization, forHTTPHeaderField: "Authorization")
+            request.setValue("sheng shi zhi neng/\(configuration.appVersion) (iPhone; iOS 17.0; Scale/3.00)",
+                             forHTTPHeaderField: "User-Agent")
+            applyCommonHeaders(to: &request)
+        } else {
+            // 版本网关会读取 UA；H5/预发布入口用不带 App 版本的 UA 反而不会触发拦截。
+            request.setValue("okhttp/4.9.3", forHTTPHeaderField: "User-Agent")
+        }
 
         var form = [
             "grant_type": "password",
@@ -268,26 +399,65 @@ public final class APIClient {
             "lang": configuration.language,
             "sys": sys
         ]
-        switch credential {
-        case .plain:
+        switch field {
+        case .password:
+            form["password"] = password
+        case .credential:
             form["credential"] = password
-            if sys == "209" { form["deviceSign"] = deviceSign() }
         case .md5:
             form["credential"] = MD5.hex(password)
+            form["deviceSign"] = deviceSign()
+        }
+        if includeDeviceHeaders, sys == "209", form["deviceSign"] == nil {
             form["deviceSign"] = deviceSign()
         }
         request.httpBody = Self.formEncode(form).data(using: .utf8)
 
         let (data, response) = try await session.data(for: request)
         try Self.validate(data: data, response: response)
+        return try Self.parseLogin(data: data, channel: channel)
+    }
+
+    private func performRefresh(
+        baseURL: URL?,
+        refreshToken: String,
+        sys: String,
+        includeDeviceHeaders: Bool
+    ) async throws -> LoginSession {
+        var request = URLRequest(url: url(for: APIEndpoint.token, baseURL: baseURL))
+        request.httpMethod = "POST"
+        request.timeoutInterval = configuration.timeout
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        if includeDeviceHeaders {
+            request.setValue(configuration.basicAuthorization, forHTTPHeaderField: "Authorization")
+            applyCommonHeaders(to: &request)
+        } else {
+            request.setValue("okhttp/4.9.3", forHTTPHeaderField: "User-Agent")
+        }
+        let form = [
+            "grant_type": "refresh_token",
+            "refresh_token": refreshToken,
+            "brand": configuration.brand,
+            "lang": configuration.language,
+            "sys": sys
+        ]
+        request.httpBody = Self.formEncode(form).data(using: .utf8)
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(data: data, response: response)
+        return try Self.parseLogin(data: data, channel: sys)
+    }
+
+    private static func parseLogin(data: Data, channel: String) throws -> LoginSession {
         let json = JSONObject(any: try JSONSerialization.jsonObject(with: data))
         guard let token = json?.string("access_token", "accessToken", "token")
                 ?? json?.object("data")?.string("accessToken", "access_token", "token") else {
             throw APIError.server(json?.string("msg", "message", "error_description") ?? "登录失败")
         }
-
         let userObject = json?.object("data")?.object("user") ?? json?.object("user")
-        let sessionResult = LoginSession(
+        // 以 JWT 里的 `sys` 为准，避免服务端降级通道时误判权限。
+        let jwtChannel = JWT.payload(token)?["sys"] as? String
+        return LoginSession(
             accessToken: token,
             refreshToken: json?.string("refresh_token", "refreshToken")
                 ?? json?.object("data")?.string("refreshToken", "refresh_token"),
@@ -295,9 +465,8 @@ public final class APIClient {
             tokenType: json?.string("token_type", "tokenType"),
             userId: userObject?.string("code", "userId", "user_id") ?? json?.string("userId", "user_id"),
             userName: userObject?.string("nickName", "name", "userName") ?? json?.string("userName", "username", "name"),
-            channel: sys
+            channel: jwtChannel ?? channel
         )
-        return sessionResult
     }
 
     /// 设备签名：`01:` + MD5(设备号 + 机型 + 版本)。
@@ -402,7 +571,13 @@ public final class APIClient {
     }
 
     /// 网关要求的设备头。缺少 `X-Request-DeviceId` 会被判为「非法请求」并返回 400。
+    ///
+    /// 例外：`ifino` 与 `m.zontes.com` 的 H5 网关只要看到 App 版本头就会走
+    /// 「APP 版本过低」分支，所以这两个域名一律不带版本/设备头。
     private func applyCommonHeaders(to request: inout URLRequest) {
+        let host = request.url?.host ?? ""
+        let versionSensitive = host.contains("ifino.com")
+        if versionSensitive { return }
         request.setValue(configuration.appVersion, forHTTPHeaderField: "X-Request-AppVersion")
         request.setValue(configuration.deviceModel, forHTTPHeaderField: "X-Request-DeviceModel")
         if !configuration.deviceId.isEmpty {

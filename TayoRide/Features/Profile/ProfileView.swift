@@ -4,12 +4,19 @@ import TayoCore
 struct ProfileView: View {
     @EnvironmentObject private var env: AppEnvironment
 
+    @State private var showVehiclePicker = false
+    @State private var exportURL: URL?
+
+    private var vehicle: Vehicle? { env.session.currentVehicle }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Theme.Spacing.lg) {
                     userCard
+                    vehicleCard
                     dataSection
+                    toolsSection
                     aboutSection
                     signOutButton
                 }
@@ -19,6 +26,9 @@ struct ProfileView: View {
             .background(Theme.Palette.background.ignoresSafeArea())
             .navigationTitle("我的")
             .navigationBarTitleDisplayMode(.large)
+            .sheet(isPresented: $showVehiclePicker) {
+                VehiclePickerView().environmentObject(env)
+            }
         }
     }
 
@@ -37,11 +47,25 @@ struct ProfileView: View {
                     Text(env.session.session?.userName ?? "已登录用户")
                         .font(Theme.Font.headline)
                         .foregroundStyle(Theme.Palette.textPrimary)
-                    Text(env.session.currentVehicle?.displayName ?? "未绑定车辆")
+                    Text(vehicle?.displayName ?? "未绑定车辆")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
                 }
                 Spacer()
+            }
+        }
+    }
+
+    private var vehicleCard: some View {
+        Card {
+            VStack(spacing: 10) {
+                InfoRow("车架号", value: vehicle?.vin ?? "--")
+                Divider().background(Theme.Palette.separator)
+                InfoRow("服务到期", value: vehicle?.serviceValidUntil.map {
+                    $0.formatted(date: .numeric, time: .omitted)
+                } ?? "--")
+                Divider().background(Theme.Palette.separator)
+                InfoRow("PKE 码", value: vehicle?.pkeCode ?? "--")
             }
         }
     }
@@ -57,6 +81,29 @@ struct ProfileView: View {
             }
             .buttonStyle(.plain)
 
+            Button {
+                showVehiclePicker = true
+            } label: {
+                row("切换车辆", value: vehicle?.displayName, systemImage: "arrow.left.arrow.right")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                WidgetGalleryView()
+                    .environmentObject(env)
+            } label: {
+                row("小组件与手表", value: nil, systemImage: "rectangle.3.group.fill")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                BluetoothKeyView()
+                    .environmentObject(env)
+            } label: {
+                row("蓝牙钥匙", value: env.proximity.settings.enabled ? "已开启" : "未开启", systemImage: "key.fill")
+            }
+            .buttonStyle(.plain)
+
             NavigationLink {
                 SettingsView()
                     .environmentObject(env)
@@ -64,6 +111,26 @@ struct ProfileView: View {
                 row("设置", value: nil, systemImage: "gearshape.fill")
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    private var toolsSection: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            SectionHeader("工具")
+            Button {
+                exportURL = makeLogFile()
+            } label: {
+                row("导出日志", value: nil, systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(.plain)
+
+            if let exportURL {
+                ShareLink(item: exportURL) {
+                    Text("分享日志文件")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.accent)
+                }
+            }
         }
     }
 
@@ -108,11 +175,37 @@ struct ProfileView: View {
                     Text(value)
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
+                        .lineLimit(1)
                 }
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
+        }
+    }
+
+    private func makeLogFile() -> URL? {
+        var lines: [String] = []
+        lines.append("TayoRide diagnostic log")
+        lines.append("date: \(Date())")
+        lines.append("vehicle: \(vehicle?.displayName ?? "-") / \(vehicle?.pkeCode ?? "-")")
+        lines.append("ble: \(env.ble.state.displayText) rssi=\(env.ble.rssi)")
+        lines.append("proximity: enabled=\(env.proximity.settings.enabled) distance=\(env.proximity.settings.distance.rawValue) offset=\(env.proximity.settings.calibratedOffset)")
+        lines.append("")
+        lines.append("== BLE frames ==")
+        lines.append(contentsOf: env.ble.frameLog.suffix(500))
+        lines.append("")
+        lines.append("== fuel records ==")
+        lines.append(env.fuel.exportCSV())
+        let text = lines.joined(separator: "\n")
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tayoride-log-\(Int(Date().timeIntervalSince1970)).txt")
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            env.toast = "导出失败：\(error.localizedDescription)"
+            return nil
         }
     }
 }

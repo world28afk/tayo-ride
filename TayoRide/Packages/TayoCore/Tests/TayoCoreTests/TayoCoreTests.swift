@@ -110,6 +110,31 @@ final class FuelTests: XCTestCase {
         XCTAssertFalse(stats.hasEnoughData)
     }
 
+    func testTotalCostAndPerRecordConsumption() {
+        let records = [
+            FuelRecord(
+                date: Date(timeIntervalSince1970: 0),
+                tripOdometerKm: 1000,
+                liters: 10,
+                pricePerLiter: 8,
+                fuelGrade: "95#"
+            ),
+            FuelRecord(
+                date: Date(timeIntervalSince1970: 86400),
+                tripOdometerKm: 1500,
+                liters: 12,
+                pricePerLiter: 8,
+                fuelGrade: "95#",
+                costOverride: 100
+            )
+        ]
+        let stats = FuelCalculator.stats(for: records)
+        // 第一条 10 × 8 = 80；第二条用直接录入的 100。
+        XCTAssertEqual(stats.totalCost, 180, accuracy: 0.0001)
+        let consumption = FuelCalculator.consumption(for: records[1], previous: records[0])
+        XCTAssertEqual(try XCTUnwrap(consumption), 2.4, accuracy: 0.0001)
+    }
+
     func testAverageConsumption() {
         // 1000 -> 1500 km 用了 15L，1500 -> 2000 km 用了 12L
         let stats = FuelCalculator.stats(for: [

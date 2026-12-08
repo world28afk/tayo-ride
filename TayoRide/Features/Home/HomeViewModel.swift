@@ -18,7 +18,7 @@ final class HomeViewModel: ObservableObject {
             if session.vehicles.isEmpty {
                 try await api.loadVehicles()
             }
-            async let home = api.loadHomeSnapshot()
+            async let home = api.loadHomeSnapshot(pkeCode: session.currentVehicle?.pkeCode)
             async let menu = api.loadMenu()
             async let paths = api.loadFilePaths()
             async let service = api.loadDataService()

@@ -11,9 +11,32 @@ struct SettingsView: View {
     @State private var exportedCSV: String?
     @State private var tokenInput = ""
     @State private var tokenMessage: String?
+    @AppStorage("appearance") private var appearance = "system"
+    @AppStorage("login.useMPaaS") private var useMPaaS = true
 
     var body: some View {
         Form {
+            Section {
+                Picker("外观主题", selection: $appearance) {
+                    Text("跟随系统").tag("system")
+                    Text("浅色").tag("light")
+                    Text("深色").tag("dark")
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("外观")
+            }
+
+            Section {
+                Toggle("msbox mgw 登录（209）", isOn: $useMPaaS)
+                    .onChange(of: useMPaaS) { _, value in
+                        env.api.mpaasLoginEnabled = value
+                    }
+            } header: {
+                Text("登录通道")
+            } footer: {
+                Text("优先走 msbox 的 mgw 通道（RSA+AES+MD5 sign）拿 sys=209 车辆权限；失败会自动回退到明文通道。")
+            }
             Section {
                 Toggle("语音播报", isOn: $voiceEnabled)
                     .onChange(of: voiceEnabled) { _, value in env.navigation.voiceEnabled = value }
@@ -80,7 +103,7 @@ struct SettingsView: View {
             } header: {
                 Text("云端令牌")
             } footer: {
-                Text("App 通道令牌由 mPaaS 加密下发，纯 HTTP 无法获取。抓包拿到 X-Token 后可在此粘贴，车辆与固件接口即可使用；令牌约 15 天过期。")
+                Text("登录已改为 ifino/H5 网关的 sys=209 明文通道（password 字段），拿到车辆权限后这里不再需要粘贴令牌。仅当账号被风控或网关升级时，才用抓包得到的 X-Token 兜底；令牌约 15 天过期。")
             }
         }
         .navigationTitle("设置")
@@ -89,6 +112,7 @@ struct SettingsView: View {
             wifiDryRun = env.wifiOTA.dryRun
             voiceEnabled = env.navigation.voiceEnabled
             backgroundProjection = env.navigation.backgroundProjection
+            env.api.mpaasLoginEnabled = useMPaaS
         }
     }
 

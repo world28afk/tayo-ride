@@ -39,14 +39,26 @@ struct RideView: View {
 
     private var summary: some View {
         Card {
-            HStack {
-                StatTile("总里程", value: number(telemetry.odometer), unit: "km", systemImage: "gauge.with.dots.needle.bottom.50percent")
-                Divider().frame(height: 44)
-                StatTile("小计里程", value: number(telemetry.tripMileage), unit: "km", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
-                Divider().frame(height: 44)
-                StatTile("平均油耗", value: number(telemetry.averageFuel), unit: "L/100km", systemImage: "fuelpump")
+            VStack(spacing: Theme.Spacing.sm) {
+                HStack {
+                    StatTile("总里程", value: number(telemetry.odometer), unit: "km", systemImage: "gauge.with.dots.needle.bottom.50percent")
+                    Divider().frame(height: 44)
+                    StatTile("小计里程", value: number(telemetry.tripMileage), unit: "km", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                    Divider().frame(height: 44)
+                    StatTile("平均油耗", value: number(telemetry.averageFuel), unit: "L/100km", systemImage: "fuelpump")
+                }
+                HStack {
+                    StatTile("骑行时长", value: rideTimeText, unit: "", systemImage: "clock")
+                    Divider().frame(height: 44)
+                    StatTile("最快速度", value: number(telemetry.maxSpeed), unit: "km/h", systemImage: "bolt.fill")
+                }
             }
         }
+    }
+
+    private var rideTimeText: String {
+        guard let minutes = telemetry.rideTimes, minutes > 0 else { return "--" }
+        return "\(minutes / 60)h\(minutes % 60)m"
     }
 
     private var trackCard: some View {

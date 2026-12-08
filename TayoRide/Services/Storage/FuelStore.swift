@@ -57,15 +57,17 @@ public final class FuelStore: ObservableObject {
 
     /// 导出 CSV，便于用户在 Excel 里核对。
     public func exportCSV() -> String {
-        var lines = ["日期,小计里程(km),加油量(L),单价(元/L),是否加满,备注"]
+        var lines = ["日期,总里程(km),加油量(L),油品,金额(元),单价(元/L),是否加满,备注"]
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
         for record in records {
             let price = record.pricePerLiter.map { String(format: "%.2f", $0) } ?? ""
+            let cost = record.totalCost.map { String(format: "%.2f", $0) } ?? ""
             let note = record.note.replacingOccurrences(of: ",", with: "，")
             lines.append(
                 "\(formatter.string(from: record.date)),\(String(format: "%.1f", record.tripOdometerKm)),"
-                + "\(String(format: "%.2f", record.liters)),\(price),\(record.isFullTank ? "是" : "否"),\(note)"
+                + "\(String(format: "%.2f", record.liters)),\(record.fuelGrade ?? ""),\(cost),\(price),"
+                + "\(record.isFullTank ? "是" : "否"),\(note)"
             )
         }
         return lines.joined(separator: "\n")

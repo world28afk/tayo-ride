@@ -14,6 +14,7 @@ public final class AppEnvironment: ObservableObject {
     public let api: APIService
     public let fuel: FuelStore
     public let ble: BLEManager
+    public let proximity: ProximityKeyManager
     public let downloader: FirmwareDownloader
     public let flasher: DashboardFlasher
     public let wifiOTA: WiFiOTAClient
@@ -34,17 +35,28 @@ public final class AppEnvironment: ObservableObject {
             configuration: APIClient.Configuration(
                 appVersion: DeviceIdentity.appVersion,
                 deviceId: DeviceIdentity.deviceId,
-                deviceModel: DeviceIdentity.deviceModel
+                deviceModel: DeviceIdentity.deviceModel,
+                useMPaaSLogin: (UserDefaults.standard.object(forKey: "login.useMPaaS") as? Bool) ?? true
             )
         )
         self.api = APIService(client: client, session: session)
         self.fuel = FuelStore()
         self.ble = BLEManager()
+        self.proximity = ProximityKeyManager(ble: ble)
         self.downloader = FirmwareDownloader()
         self.flasher = DashboardFlasher(ble: ble)
         self.wifiOTA = WiFiOTAClient()
         self.navigation = NavigationSession()
         self.carSocket = CarSocketService()
+
+        proximity.onApproach = { [weak self] in
+            guard let self else { return }
+            try? await self.sendControl(.unlock)
+        }
+        proximity.onLeave = { [weak self] in
+            guard let self else { return }
+            try? await self.sendControl(.lock)
+        }
 
         if let token = session.session?.accessToken {
             api.restoreToken(token)
@@ -72,7 +84,10 @@ public final class AppEnvironment: ObservableObject {
         // token 过期或没有登录时，用保存的账号密码自动重登。
         let expired = api.currentToken.flatMap(JWT.expiresAt).map { $0 < Date() } ?? false
         if !session.isLoggedIn || expired {
-            if (try? await api.autoLoginIfPossible()) != nil {
+            // 先用 refreshToken 静默续期；失败再回退账号密码重登。
+            if (try? await api.refreshSession()) != nil {
+                // 续期成功
+            } else if (try? await api.autoLoginIfPossible()) != nil {
                 // 自动登录成功
             } else if !session.isLoggedIn {
                 return
@@ -126,6 +141,26 @@ public final class AppEnvironment: ObservableObject {
         ble.connect(device)
     }
 
+    /// 统一控制入口：BLE 就绪走 BLE，否则锁车/解锁走 4G 远控。
+    /// 供首页按钮与无感钥匙共用。
+    public func sendControl(_ mark: BikeMark) async throws {
+        if ble.state == .ready {
+            try await ble.send(mark)
+            return
+        }
+        switch mark {
+        case .lock, .unlock:
+            let target = try await prepareSocket()
+            if mark == .lock {
+                try await carSocket.lock(userCode: target.userCode, pkeCode: target.pkeCode, mcuid: target.mcuid)
+            } else {
+                try await carSocket.unlock(userCode: target.userCode, pkeCode: target.pkeCode, mcuid: target.mcuid)
+            }
+        default:
+            throw BLEManager.BLEError.notReady
+        }
+    }
+
     public func signOut() {
         ble.disconnect()
         navigation.stop()
@@ -139,6 +174,7 @@ public final class AppEnvironment: ObservableObject {
             session.objectWillChange,
             fuel.objectWillChange,
             ble.objectWillChange,
+            proximity.objectWillChange,
             navigation.objectWillChange,
             carSocket.objectWillChange,
             projection.objectWillChange,

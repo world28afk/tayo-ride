@@ -4,6 +4,7 @@ import SwiftUI
 struct TayoRideApp: App {
 
     @StateObject private var environment = AppEnvironment()
+    @AppStorage("appearance") private var appearance = "system"
 
     var body: some Scene {
         WindowGroup {
@@ -11,7 +12,15 @@ struct TayoRideApp: App {
                 .environmentObject(environment)
                 .task { await environment.bootstrap() }
                 .tint(Theme.Palette.accent)
-                .preferredColorScheme(nil)
+                .preferredColorScheme(colorScheme)
+        }
+    }
+
+    private var colorScheme: ColorScheme? {
+        switch appearance {
+        case "light": return .light
+        case "dark": return .dark
+        default: return nil
         }
     }
 }

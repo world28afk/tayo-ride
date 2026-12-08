@@ -95,6 +95,7 @@ public final class BLEManager: NSObject, ObservableObject {
     private var mcuid: String?
     private var randomCode: String?
     private var receiveBuffer = ""
+    private var rssiTimer: Timer?
 
     private var pendingContinuations: [String: CheckedContinuation<BikeResponse, Error>] = [:]
 
@@ -141,6 +142,7 @@ public final class BLEManager: NSObject, ObservableObject {
     private var discoveredPeripherals: [UUID: CBPeripheral] = [:]
 
     private func reset() {
+        stopRSSIPolling()
         peripheral = nil
         writeCharacteristic = nil
         notifyCharacteristic = nil
@@ -298,6 +300,7 @@ public final class BLEManager: NSObject, ObservableObject {
                 if let code = response.randomCode {
                     self.randomCode = code
                     self.state = .ready
+                    self.startRSSIPolling()
                 } else {
                     self.state = .connected
                 }
@@ -306,6 +309,25 @@ public final class BLEManager: NSObject, ObservableObject {
                 self.state = .connected
             }
         }
+    }
+
+    // MARK: - 距离（无感钥匙）
+
+    /// 连接就绪后每 2 秒读一次 RSSI，供 `ProximityKeyManager` 判断远近。
+    public func startRSSIPolling() {
+        stopRSSIPolling()
+        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.peripheral?.readRSSI()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        rssiTimer = timer
+    }
+
+    public func stopRSSIPolling() {
+        rssiTimer?.invalidate()
+        rssiTimer = nil
     }
 }
 
@@ -442,5 +464,14 @@ extension BLEManager: CBPeripheralDelegate {
         } else {
             Task { @MainActor in self.performHandshake() }
         }
+    }
+
+    public nonisolated func peripheral(
+        _ peripheral: CBPeripheral,
+        didReadRSSI RSSI: NSNumber,
+        error: Error?
+    ) {
+        guard error == nil else { return }
+        Task { @MainActor in self.rssi = RSSI.intValue }
     }
 }

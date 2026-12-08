@@ -52,6 +52,12 @@ public final class APIService: ObservableObject {
 
     public var currentToken: String? { client.token }
 
+    /// msbox mgw 登录（实验性）。
+    public var mpaasLoginEnabled: Bool {
+        get { client.configuration.useMPaaSLogin }
+        set { client.configuration.useMPaaSLogin = newValue }
+    }
+
     // MARK: - 登录
 
     public func login(account: String, password: String) async throws -> LoginSession {
@@ -70,6 +76,14 @@ public final class APIService: ObservableObject {
     public func autoLoginIfPossible() async throws -> LoginSession? {
         guard let credentials = session.credentials else { return nil }
         return try await login(account: credentials.account, password: credentials.password)
+    }
+
+    /// token 失效时用 refreshToken 静默续期（15 天有效期，失败再回退账号密码）。
+    public func refreshSession() async throws -> LoginSession? {
+        guard let refresh = session.session?.refreshToken, !refresh.isEmpty else { return nil }
+        let result = try await client.refresh(refreshToken: refresh)
+        session.save(result)
+        return result
     }
 
     public func restoreToken(_ token: String) {
@@ -92,8 +106,11 @@ public final class APIService: ObservableObject {
         return vehicles
     }
 
-    public func loadHomeSnapshot() async throws -> HomeSnapshot {
-        let json = try await client.get(path: APIEndpoint.homeData)
+    public func loadHomeSnapshot(pkeCode: String? = nil) async throws -> HomeSnapshot {
+        var query: [String: String] = [:]
+        // ifino / H5 网关要求显式带 pkeCode；生产网关带上也无副作用。
+        if let pkeCode, !pkeCode.isEmpty { query["pkeCode"] = pkeCode }
+        let json = try await client.get(path: APIEndpoint.homeData, query: query)
         return HomeSnapshot.from(json.object("data") ?? json)
     }
 

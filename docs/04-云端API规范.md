@@ -90,6 +90,22 @@ x-mgs-encryption: 1
 
 `APIClient.login` 目前枚举 `sys` 通道，优先车辆权限；拿不到时保留已有 seed 会话，不覆盖。
 
+> **2026-12-08 补充（msbox / com.tayo.msbox）**：
+> - 新版网关的登录字段是 **`password`**（明文），不是 `credential`；用 `credential` 会直接返回
+>   `{"code":4000,"msg":"您的 APP 版本过低…"}`。
+> - `ifino:8081` 与 `m.zontes.com/zontesapp` 的 `sys=209 + password` 仍被版本网关拦；
+>   `sys=212` 可登录，但 token 只有 `message.read/write`，调 `/pkeapp/**` 返回 401。
+> - 解密后的 msbox（`msbox_0.3.1_decrypted.ipa`）确认：登录走 **mPaaS mgw**，
+>   信封是 `01 | u24(512) | RSA-4096 PKCS#1 | 0x0F | u24(ctLen) | AES-128-CBC`，
+>   明文是 **JSON**（不是 form），先 gzip；
+>   `sign` 用的是固定 secret `94bd...&` 的 **MD5**，不是 SecurityGuard。
+> - 用 `proxypin_export_2026-12-08.har` 做已知明文比对后，已实测 **`result-status: 1000`**，
+>   拿到 `sys=209` 的 accessToken（scope 仍写 message，但网关按 sys 放行车辆接口）。
+>   关键修正：body 是 JSON、`deviceSign = "01:"+MD5(deviceId+deviceModel+appVersion)`、信封 flag `0x0F`。
+> - 实现见 `TayoCore/MPaaSLogin.swift`，默认启用；失败回退明文通道。
+> - `APIClient.login` 顺序：mgw（默认）→ ifino 209 → H5 209/212 → 生产枚举；支持 refreshToken 续期。
+> - 完整证据与协议见 [11-msbox登录协议逆向](11-msbox登录协议逆向.md)。
+
 ### 2.2 业务请求
 
 ```

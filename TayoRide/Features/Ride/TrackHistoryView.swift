@@ -17,6 +17,10 @@ struct TrackHistoryView: View {
     @State private var routeCoords: [CLLocationCoordinate2D] = []
     /// 按天缓存，切换时间段时不重复请求。
     @State private var cache: [Int: [DaySegment]] = [:]
+    /// 轨迹回放：当前点下标与计时器。
+    @State private var replayIndex = 0
+    @State private var isReplaying = false
+    @State private var replayTimer: Timer?
 
     struct DaySegment: Identifiable, Equatable, Sendable {
         let id: String
@@ -43,6 +47,7 @@ struct TrackHistoryView: View {
 
     /// 只在地图需要时更新折线。
     private func updateRoute(_ points: [TrackPoint]) {
+        stopReplay()
         let coords = points.map {
             CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
         }
@@ -71,9 +76,34 @@ struct TrackHistoryView: View {
                 if let last = shownPoints.last {
                     Marker("终点", coordinate: last).tint(Theme.Palette.danger)
                 }
+                if isReplaying, let coord = replayCoordinate {
+                    Annotation("回放", coordinate: coord) {
+                        Circle()
+                            .fill(Theme.Palette.accent)
+                            .frame(width: 16, height: 16)
+                            .overlay(Circle().stroke(.white, lineWidth: 2))
+                            .shadow(radius: 3)
+                    }
+                }
             }
             .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll, showsTraffic: false))
             .frame(height: 260)
+            .overlay(alignment: .bottomTrailing) {
+                Button {
+                    toggleReplay()
+                } label: {
+                    Label(isReplaying ? "暂停回放" : "轨迹回放",
+                          systemImage: isReplaying ? "pause.fill" : "play.fill")
+                        .font(Theme.Font.caption)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Theme.Palette.accent, in: Capsule())
+                        .foregroundStyle(Theme.Palette.onAccent)
+                }
+                .buttonStyle(.plain)
+                .padding(Theme.Spacing.sm)
+                .disabled(routeCoords.count < 2)
+            }
             .overlay {
                 if isLoading && tracks.isEmpty {
                     ProgressView()
@@ -112,6 +142,7 @@ struct TrackHistoryView: View {
         .navigationTitle("历史轨迹")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        .onDisappear { stopReplay() }
     }
 
     private func segmentRow(_ segment: DaySegment) -> some View {
@@ -158,6 +189,39 @@ struct TrackHistoryView: View {
             longitudeDelta: max(0.008, (lons.max()! - lons.min()!) * 1.5)
         )
         position = .region(MKCoordinateRegion(center: center, span: span))
+    }
+
+    private var replayCoordinate: CLLocationCoordinate2D? {
+        guard replayIndex >= 0, replayIndex < routeCoords.count else { return nil }
+        return routeCoords[replayIndex]
+    }
+
+    private func toggleReplay() {
+        isReplaying ? stopReplay() : startReplay()
+    }
+
+    private func startReplay() {
+        guard routeCoords.count >= 2 else { return }
+        replayTimer?.invalidate()
+        replayIndex = 0
+        isReplaying = true
+        replayTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { _ in
+            Task { @MainActor in
+                guard isReplaying else { return }
+                if replayIndex + 1 < routeCoords.count {
+                    replayIndex += 1
+                } else {
+                    stopReplay()
+                }
+            }
+        }
+    }
+
+    private func stopReplay() {
+        replayTimer?.invalidate()
+        replayTimer = nil
+        isReplaying = false
+        replayIndex = 0
     }
 
     private func load() async {

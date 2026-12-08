@@ -40,6 +40,9 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
     public var userCode: String?
     /// 已配对钥匙（云端 `gxPKEFactoryEntryUKeyList`）
     public var keys: [VehicleKey]?
+    /// 额定胎压（云端 `ratedFrontPressure` / `ratedRearPressure`，单位与胎压字段一致）
+    public var ratedFrontPressure: Double?
+    public var ratedRearPressure: Double?
 
     public init(
         id: String,
@@ -58,7 +61,9 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         topViewImageName: String? = nil,
         keysCount: Int? = nil,
         userCode: String? = nil,
-        keys: [VehicleKey] = []
+        keys: [VehicleKey] = [],
+        ratedFrontPressure: Double? = nil,
+        ratedRearPressure: Double? = nil
     ) {
         self.id = id
         self.pkeCode = pkeCode
@@ -77,6 +82,8 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
         self.keysCount = keysCount
         self.userCode = userCode
         self.keys = keys
+        self.ratedFrontPressure = ratedFrontPressure
+        self.ratedRearPressure = ratedRearPressure
     }
 
     public var displayName: String {
@@ -116,7 +123,9 @@ public struct Vehicle: Identifiable, Codable, Equatable, Sendable {
             topViewImageName: json.string("indexTopViewImg"),
             keysCount: activeKeys > 0 ? activeKeys : declaredKeys,
             userCode: json.string("userCode", "userID", "userid"),
-            keys: keys
+            keys: keys,
+            ratedFrontPressure: json.double("ratedFrontPressure"),
+            ratedRearPressure: json.double("ratedRearPressure")
         )
     }
 }

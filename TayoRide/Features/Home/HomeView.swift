@@ -18,6 +18,7 @@ struct HomeView: View {
     @State private var showVehicleInfo = false
     @State private var showCommLog = false
     @State private var showDigitalKey = false
+    @State private var showBluetoothKey = false
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
     private var telemetry: VehicleTelemetry { model.snapshot.telemetry }
@@ -28,8 +29,10 @@ struct HomeView: View {
                 VStack(spacing: Theme.Spacing.lg) {
                     topBar
                     vehicleHero
+                    locationBar
                     metricRow
-                    actionRow
+                    coreStatusGrid
+                    controlZone
                     vehicleModules
                     if model.menu.ota { firmwareBanner }
                     twoTiles
@@ -59,6 +62,11 @@ struct HomeView: View {
             .sheet(isPresented: $showDigitalKey) {
                 NavigationStack {
                     DigitalKeyView().environmentObject(env)
+                }
+            }
+            .sheet(isPresented: $showBluetoothKey) {
+                NavigationStack {
+                    BluetoothKeyView().environmentObject(env)
                 }
             }
             .navigationDestination(isPresented: $showLocation) {
@@ -201,6 +209,200 @@ struct HomeView: View {
         }
     }
 
+    // MARK: - 定位条
+
+    private var locationBar: some View {
+        Button {
+            showLocation = true
+        } label: {
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: "mappin.and.ellipse")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.accent)
+                Text(locationText)
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.Palette.textSecondary.opacity(0.6))
+            }
+            .padding(.horizontal, Theme.Spacing.sm)
+            .padding(.vertical, 10)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var locationText: String {
+        guard let loc = model.snapshot.location else { return "查看车辆定位" }
+        return String(format: "%.5f, %.5f", loc.latitude, loc.longitude)
+    }
+
+    // MARK: - 8 项核心车况
+
+    private var coreStatusGrid: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            HStack(spacing: Theme.Spacing.sm) {
+                tireTile(
+                    "前轮胎压",
+                    value: telemetry.pressureFront,
+                    rated: vehicle?.ratedFrontPressure,
+                    fallback: 195
+                )
+                tireTile(
+                    "后轮胎压",
+                    value: telemetry.pressureRear,
+                    rated: vehicle?.ratedRearPressure,
+                    fallback: 230
+                )
+            }
+
+            LazyVGrid(
+                columns: [GridItem(.flexible()), GridItem(.flexible())],
+                spacing: Theme.Spacing.sm
+            ) {
+                miniStatus("最快速度", value: numberText(telemetry.maxSpeed), unit: "km/h")
+                miniStatus("下次保养", value: nextMaintenanceText, unit: "km")
+                miniStatus("电瓶电压", value: voltageText, unit: "V")
+                miniStatus("GPS 卫星", value: telemetry.satelliteCount.map { String($0) } ?? "--", unit: "颗")
+            }
+        }
+    }
+
+    private func tireTile(_ title: String, value: Double?, rated: Double?, fallback: Double) -> some View {
+        let status = tireStatus(value, rated: rated, fallback: fallback)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                Spacer()
+                Text(status.text)
+                    .font(.system(size: 10, weight: .bold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(status.color.opacity(0.15), in: Capsule())
+                    .foregroundStyle(status.color)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value.map { String(format: "%.0f", $0) } ?? "--")
+                    .font(Theme.Font.metric)
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                Text("kPa")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.sm)
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+    }
+
+    private func tireStatus(_ value: Double?, rated: Double?, fallback: Double) -> (text: String, color: Color) {
+        guard let value else { return ("--", Theme.Palette.textSecondary) }
+        let target = rated ?? fallback
+        let delta = value - target
+        if abs(delta) <= target * 0.08 {
+            return ("正常", Theme.Palette.success)
+        }
+        return (delta > 0 ? "偏高" : "偏低", Theme.Palette.warning)
+    }
+
+    private func miniStatus(_ title: String, value: String, unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Palette.textSecondary)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value)
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                Text(unit)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.sm)
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+    }
+
+    // MARK: - 控车区
+
+    private var controlZone: some View {
+        Card {
+            VStack(spacing: Theme.Spacing.md) {
+                if effectiveLocked == false {
+                    Button {
+                        perform(.lock)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "lock.fill")
+                            Text("已解锁 · 点击锁车")
+                        }
+                        .font(Theme.Font.headline)
+                        .foregroundStyle(Theme.Palette.onAccent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
+                        .background(Theme.Palette.success, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    SlideToUnlock { perform(.unlock) }
+                }
+
+                HStack(spacing: Theme.Spacing.sm) {
+                    bigAction("打开坐垫", icon: "suitcase.fill") { perform(.seat) }
+                    bigAction("打开油箱", icon: "fuelpump.fill") { perform(.fuelTank) }
+                }
+
+                Button {
+                    showBluetoothKey = true
+                } label: {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Image(systemName: "key.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.Palette.accent)
+                            .frame(width: 34, height: 34)
+                            .background(Theme.Palette.accent.opacity(0.12), in: Circle())
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("蓝牙钥匙")
+                                .font(Theme.Font.headline)
+                                .foregroundStyle(Theme.Palette.textPrimary)
+                            Text(env.proximity.settings.enabled ? "无感解锁 · \(env.proximity.settings.distance.title)距离" : "未开启 · 点击设置")
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.Palette.textSecondary.opacity(0.6))
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func bigAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.accent)
+                Text(title)
+                    .font(Theme.Font.body)
+                    .foregroundStyle(Theme.Palette.textPrimary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(Theme.Palette.surfaceSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
     private var effectiveLocked: Bool? {
         env.ble.lockState ?? env.carSocket.remoteLocked ?? telemetry.isLocked
     }
@@ -219,6 +421,15 @@ struct HomeView: View {
     private var voltageText: String {
         guard let v = telemetry.voltage else { return "--" }
         return String(format: "%.1f", v)
+    }
+
+    /// 下次保养的绝对里程 = 当前总里程 + 剩余保养里程。
+    private var nextMaintenanceText: String {
+        guard let remaining = telemetry.maintenanceMileage else { return "--" }
+        if let odometer = telemetry.odometer {
+            return String(format: "%.0f", odometer + remaining)
+        }
+        return String(format: "%.0f", remaining)
     }
 
     private func heroMetric(_ title: String, value: String, unit: String) -> some View {
@@ -273,44 +484,25 @@ struct HomeView: View {
 
     /// 控制指令：优先 BLE，未连接时锁车/解锁走 4G 远控。
     private func perform(_ mark: BikeMark) {
-        if env.ble.state == .ready {
-            Task {
-                do {
-                    try await env.ble.send(mark)
-                    env.toast = "\(mark.displayName)指令已发送"
-                } catch {
-                    env.toast = error.localizedDescription
-                }
-            }
-            return
-        }
-        switch mark {
-        case .lock, .unlock:
-            Task {
-                do {
-                    env.toast = "正在通过 4G 发送…"
-                    let target = try await env.prepareSocket()
-                    if mark == .lock {
-                        try await env.carSocket.lock(
-                            userCode: target.userCode,
-                            pkeCode: target.pkeCode,
-                            mcuid: target.mcuid
-                        )
-                    } else {
-                        try await env.carSocket.unlock(
-                            userCode: target.userCode,
-                            pkeCode: target.pkeCode,
-                            mcuid: target.mcuid
-                        )
-                    }
-                    env.toast = "\(mark.displayName)指令已发送"
-                } catch {
-                    env.toast = error.localizedDescription
-                }
-            }
-        default:
+        guard env.ble.state == .ready || mark == .lock || mark == .unlock else {
             env.toast = "座桶/油箱盖需要先连接蓝牙"
             showConnection = true
+            return
+        }
+        Task {
+            do {
+                env.toast = "正在发送\(mark.displayName)…"
+                try await env.sendControl(mark)
+                env.toast = "\(mark.displayName)指令已发送"
+                NotificationManager.shared.controlResult(mark.displayName, success: true)
+            } catch {
+                env.toast = error.localizedDescription
+                NotificationManager.shared.controlResult(
+                    mark.displayName,
+                    success: false,
+                    detail: error.localizedDescription
+                )
+            }
         }
     }
 

@@ -68,6 +68,18 @@ struct FuelLogView: View {
         }
     }
 
+    private var consumptionMap: [UUID: Double] {
+        let sorted = env.fuel.records.sorted { $0.date < $1.date }
+        var map: [UUID: Double] = [:]
+        guard sorted.count >= 2 else { return map }
+        for index in 1..<sorted.count {
+            if let value = FuelCalculator.consumption(for: sorted[index], previous: sorted[index - 1]) {
+                map[sorted[index].id] = value
+            }
+        }
+        return map
+    }
+
     private func recordRow(_ record: FuelRecord) -> some View {
         Card(padding: Theme.Spacing.sm) {
             HStack(spacing: Theme.Spacing.md) {
@@ -82,10 +94,18 @@ struct FuelLogView: View {
                 .frame(width: 56)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(String(format: "%.2f", record.liters)) L")
-                        .font(Theme.Font.headline)
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                    Text("小计里程 \(String(format: "%.1f", record.tripOdometerKm)) km")
+                    HStack(spacing: 6) {
+                        Text(record.fuelGrade ?? "95#")
+                            .font(.system(size: 10, weight: .bold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Theme.Palette.warning.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                            .foregroundStyle(Theme.Palette.warning)
+                        Text("\(String(format: "%.2f", record.liters)) L")
+                            .font(Theme.Font.headline)
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                    }
+                    Text("总里程 \(String(format: "%.0f", record.tripOdometerKm)) km")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
                 }
@@ -98,9 +118,15 @@ struct FuelLogView: View {
                             .font(Theme.Font.headline)
                             .foregroundStyle(Theme.Palette.textPrimary)
                     }
-                    Text(record.isFullTank ? "加满" : "未加满")
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(record.isFullTank ? Theme.Palette.success : Theme.Palette.textSecondary)
+                    if let consumption = consumptionMap[record.id] {
+                        Text(String(format: "%.2f L/100km", consumption))
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.success)
+                    } else {
+                        Text(record.isFullTank ? "加满" : "未加满")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(record.isFullTank ? Theme.Palette.success : Theme.Palette.textSecondary)
+                    }
                 }
             }
         }
@@ -149,6 +175,17 @@ struct FuelStatsCard: View {
                         unit: "元",
                         systemImage: "yensign.circle"
                     )
+                }
+
+                HStack {
+                    StatTile(
+                        "累计油费",
+                        value: stats.totalCost > 0 ? String(format: "%.0f", stats.totalCost) : "--",
+                        unit: "元",
+                        systemImage: "creditcard"
+                    )
+                    Divider().frame(height: 40)
+                    StatTile("记录数", value: "\(recordCount)", unit: "条", systemImage: "list.bullet")
                 }
             }
         }

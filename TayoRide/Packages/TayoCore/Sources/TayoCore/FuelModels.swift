@@ -17,6 +17,10 @@ public struct FuelRecord: Identifiable, Codable, Equatable, Sendable {
     public var isFullTank: Bool
     /// 备注
     public var note: String
+    /// 油品标号（92# / 95# / 98#），老记录可能没有
+    public var fuelGrade: String?
+    /// 直接录入的加油金额（元）；有它时优先于「单价 × 升数」
+    public var costOverride: Double?
 
     public init(
         id: UUID = UUID(),
@@ -25,7 +29,9 @@ public struct FuelRecord: Identifiable, Codable, Equatable, Sendable {
         liters: Double,
         pricePerLiter: Double? = nil,
         isFullTank: Bool = true,
-        note: String = ""
+        note: String = "",
+        fuelGrade: String? = nil,
+        costOverride: Double? = nil
     ) {
         self.id = id
         self.date = date
@@ -34,10 +40,12 @@ public struct FuelRecord: Identifiable, Codable, Equatable, Sendable {
         self.pricePerLiter = pricePerLiter
         self.isFullTank = isFullTank
         self.note = note
+        self.fuelGrade = fuelGrade
+        self.costOverride = costOverride
     }
 
     public var totalCost: Double? {
-        pricePerLiter.map { $0 * liters }
+        costOverride ?? pricePerLiter.map { $0 * liters }
     }
 }
 
@@ -48,6 +56,8 @@ public struct FuelStats: Equatable, Sendable {
     public let totalDistanceKm: Double
     /// 统计区间总加油量（L）
     public let totalLiters: Double
+    /// 统计区间累计油费（元）
+    public let totalCost: Double
     /// 平均油耗（L/100km）
     public let averageConsumption: Double?
     /// 最近一段油耗（L/100km）
@@ -61,6 +71,7 @@ public struct FuelStats: Equatable, Sendable {
         recordCount: 0,
         totalDistanceKm: 0,
         totalLiters: 0,
+        totalCost: 0,
         averageConsumption: nil,
         lastSegmentConsumption: nil,
         costPerKm: nil
@@ -80,6 +91,7 @@ public enum FuelCalculator {
                 recordCount: sorted.count,
                 totalDistanceKm: 0,
                 totalLiters: sorted.reduce(0) { $0 + $1.liters },
+                totalCost: sorted.reduce(0) { $0 + ($1.totalCost ?? 0) },
                 averageConsumption: nil,
                 lastSegmentConsumption: nil,
                 costPerKm: nil
@@ -118,6 +130,7 @@ public enum FuelCalculator {
                 recordCount: sorted.count,
                 totalDistanceKm: 0,
                 totalLiters: sorted.reduce(0) { $0 + $1.liters },
+                totalCost: sorted.reduce(0) { $0 + ($1.totalCost ?? 0) },
                 averageConsumption: nil,
                 lastSegmentConsumption: nil,
                 costPerKm: nil
@@ -136,10 +149,19 @@ public enum FuelCalculator {
             recordCount: sorted.count,
             totalDistanceKm: totalDistance,
             totalLiters: totalLiters,
+            totalCost: sorted.reduce(0) { $0 + ($1.totalCost ?? 0) },
             averageConsumption: average,
             lastSegmentConsumption: last,
             costPerKm: perKm
         )
+    }
+
+    /// 单条记录的百公里油耗（相对上一条记录的总里程差）。
+    public static func consumption(for record: FuelRecord, previous: FuelRecord?) -> Double? {
+        guard let previous else { return nil }
+        let distance = record.tripOdometerKm - previous.tripOdometerKm
+        guard distance > 0 else { return nil }
+        return record.liters / distance * 100
     }
 
     /// 根据里程表读数推算「小计里程」，用于加油时快速填写。

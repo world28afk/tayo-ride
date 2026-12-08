@@ -99,7 +99,7 @@ swift test
 | 控制指令 | mark `1` 上锁 / `2` 解锁 / `5` 油箱盖 / `6` 座垫 / `7` 握手 |
 | 签名 | AES-128-ECB（无填充），密钥 `TAYOBTa1YCWc2gTS` + 随机码异或 |
 | 云端 | `https://tbox.zontesmotor.com/zontespkeapp/api` |
-| 登录 | `POST /auth/oauth2/token`，Basic + `grant_type=password` |
+| 登录 | `POST /auth/oauth2/token`：优先 `ifino`/H5 网关 `sys=209 + password`，回退 `sys=212`；默认先走 msbox 的 mgw RSA/AES/MD5 通道（实测 `result-status:1000`，拿 `sys=209`）；支持 refreshToken 续期 |
 | 固件 | `getFirmWareHistory` / `getFirmWareList/redis` / `getInstrumentList` |
 | ECU/PKE OTA | `192.168.3.1:8081` TCP |
 
@@ -118,9 +118,14 @@ signature=05ecb06d2ba643ba6231f70c6553ceff
 
 | 模块 | 状态 |
 | --- | --- |
-| 登录 / 车辆 / 首页 | ✅ 接口打通 |
+| 登录 / 车辆 / 首页 | ✅ 接口打通（mgw 209 通道已实测登录成功） |
 | BLE 连接 / 握手 / 上锁解锁 / 油箱盖 / 座垫 | ✅ 协议已实现 |
-| 油耗记录 | ✅ |
+| 蓝牙无感钥匙（近/中/远 + 校准 + 自动解锁/锁车） | ✅ |
+| 控车页核心车况 / 滑动解锁 / 定位条 | ✅ |
+| 油耗记录（金额自动算升数 / 累计油费 / 百公里） | ✅ |
+| 轨迹历史 + 回放 | ✅ |
+| 小组件 / Apple Watch | 🟡 应用内预览（真实 target 需 App Group / watchOS 签名） |
+| 本地通知（控车结果 / 车辆提醒） | ✅ |
 | 固件中心 / 历史固件 / 下载校验 | ✅ |
 | 仪表 BLE 刷写 | ✅ 代码完成，待实车验证 |
 | ECU/PKE WiFi OTA | 🟡 默认演练模式（帧头待抓包确认） |
