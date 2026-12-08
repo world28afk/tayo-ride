@@ -218,7 +218,7 @@ public final class MPaaSLoginClient {
                             inRaw.baseAddress,
                             input.count,
                             outRaw.baseAddress,
-                            output.count,
+                            outRaw.count,
                             &moved
                         )
                     }
