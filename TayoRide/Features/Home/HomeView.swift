@@ -183,11 +183,12 @@ struct HomeView: View {
                 )
 
             Text("zontes")
-                .font(.system(size: 108, weight: .black, design: .rounded))
-                .foregroundStyle(Theme.Palette.textPrimary.opacity(0.07))
+                .font(Theme.Font.brand(108))
+                .foregroundStyle(Theme.Palette.textPrimary.opacity(0.075))
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
-                .offset(x: 10, y: 74)
+                .frame(maxWidth: .infinity)
+                .offset(y: 68)
 
             VStack(alignment: .leading, spacing: 7) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
