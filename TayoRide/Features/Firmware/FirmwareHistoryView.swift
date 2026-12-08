@@ -35,10 +35,10 @@ struct FirmwareHistoryView: View {
                 } else if groups.isEmpty {
                     Card {
                         EmptyStateView(
-                            systemImage: mode == .dashboardOnly ? "qrcode.viewfinder" : "tray",
-                            title: mode == .dashboardOnly ? "需要扫描仪表二维码" : "没有可下载的固件",
+                            systemImage: mode == .dashboardOnly ? "rectangle.on.rectangle.angled" : "tray",
+                            title: mode == .dashboardOnly ? "当前车型未发布仪表固件" : "没有可下载的固件",
                             message: mode == .dashboardOnly
-                                ? "仪表固件按仪表机型查询，请回到「仪表固件」扫描仪表升级二维码。"
+                                ? "云端 `LCM固件` 分组为空；可到「仪表固件」扫描仪表二维码，按机型查询其他仪表。"
                                 : (model.errorText ?? "该车型暂未发布历史固件。")
                         )
                     }

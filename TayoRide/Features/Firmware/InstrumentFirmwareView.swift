@@ -4,23 +4,34 @@ import TayoCore
 
 /// 仪表固件。
 ///
-/// 官方流程：仪表进入升级界面后会显示一个二维码，内容形如
-/// `xxx?ssid=...&pwd=...&machinetype=ZT150X_1.62`。
-/// 云端 `getInstrumentList` 只认 `firmware=<machinetype>`，所以必须先扫码
-/// （或手动粘贴二维码内容）才能查到该仪表的固件版本。
+/// 两条数据来源：
+/// 1. **当前车型**：`getFirmWareList/redis/{pkeCode}` 与 `getFirmWareHistory/{pkeCode}`
+///    里的 `LCM固件` 分组，按 pkeCode 直接查询，**不需要扫码**。
+/// 2. **按仪表机型**：`getInstrumentList?firmware=<machinetype>&itemCode=<itemCode>`，
+///    `machinetype` 来自仪表升级界面的二维码（例如 `ZT150X_1.62`）。
+///
+/// 所以默认展示当前车型 LCM 固件；扫码只作为“查其他仪表/兜底”的可选入口。
 struct InstrumentFirmwareView: View {
     @EnvironmentObject private var env: AppEnvironment
+    @StateObject private var model = FirmwareViewModel()
 
     @State private var qrText = ""
     @State private var machineType = ""
-    @State private var currentVersion = ""
-    @State private var versions: [FirmwareItem] = []
-    @State private var isLoading = false
+    @State private var qrVersion = ""
+    @State private var qrVersions: [FirmwareItem] = []
+    @State private var isLoadingQR = false
     @State private var errorText: String?
     @State private var showScanner = false
-    @State private var loadedOnce = false
+    @State private var qrLoadedOnce = false
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
+
+    /// 当前车型的 LCM / 仪表固件（不需要扫码）。
+    private var currentGroups: [FirmwareGroup] { model.history(for: .dashboardOnly) }
+
+    private var currentCount: Int {
+        currentGroups.reduce(0) { $0 + $1.versions.count }
+    }
 
     private var cacheKey: String {
         "instrument.machinetype.\(vehicle?.pkeCode ?? "default")"
@@ -29,7 +40,7 @@ struct InstrumentFirmwareView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
-                scanCard
+                currentSection
                 if let errorText {
                     Card {
                         Text(errorText)
@@ -37,7 +48,10 @@ struct InstrumentFirmwareView: View {
                             .foregroundStyle(Theme.Palette.danger)
                     }
                 }
-                versionList
+                scanCard
+                if qrLoadedOnce {
+                    qrSection
+                }
                 helpCard
             }
             .padding(.horizontal, Theme.Spacing.md)
@@ -46,7 +60,20 @@ struct InstrumentFirmwareView: View {
         .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("仪表固件")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await restoreCached() }
+        .task {
+            if let pke = vehicle?.pkeCode, !pke.isEmpty {
+                await model.load(api: env.api, pkeCode: pke)
+            }
+            await restoreCached()
+        }
+        .refreshable {
+            if let pke = vehicle?.pkeCode, !pke.isEmpty {
+                await model.load(api: env.api, pkeCode: pke)
+            }
+            if !machineType.isEmpty {
+                await loadQR()
+            }
+        }
         .sheet(isPresented: $showScanner) {
             QRScannerView { code in
                 showScanner = false
@@ -56,21 +83,64 @@ struct InstrumentFirmwareView: View {
         }
     }
 
-    /// 扫过一次后记住机型，下次直接显示，不用重复扫码。
-    private func restoreCached() async {
-        guard machineType.isEmpty,
-              let cached = UserDefaults.standard.string(forKey: cacheKey),
-              !cached.isEmpty else { return }
-        machineType = cached
-        currentVersion = cached.split(separator: "_").last.map(String.init) ?? ""
-        await load()
+    // MARK: - 当前车型（无需扫码）
+
+    private var currentSection: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            SectionHeader(
+                "当前车型仪表固件",
+                subtitle: "\(vehicle?.modelName ?? "未选择车辆") · 共 \(currentCount) 个版本"
+            )
+
+            if model.isLoading && currentGroups.isEmpty {
+                Card {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        ProgressView()
+                        Text("正在读取当前车型的 LCM 固件…")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                }
+            } else if currentGroups.isEmpty {
+                Card {
+                    EmptyStateView(
+                        systemImage: "rectangle.on.rectangle.angled",
+                        title: "当前车型暂未发布仪表固件",
+                        message: "云端 `LCM固件` 分组为空。可下滑扫描仪表二维码，按仪表机型查询。"
+                    )
+                }
+            } else {
+                ForEach(currentGroups) { group in
+                    Card {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            HStack {
+                                Text(group.displayName)
+                                    .font(Theme.Font.headline)
+                                    .foregroundStyle(Theme.Palette.textPrimary)
+                                Spacer()
+                                if let current = group.currentVersion, !current.isEmpty {
+                                    Text("当前 \(current)")
+                                        .font(Theme.Font.caption)
+                                        .foregroundStyle(Theme.Palette.textSecondary)
+                                }
+                            }
+                            ForEach(group.versions) { item in
+                                versionRow(item)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+
+    // MARK: - 按机型查询（可选）
 
     private var scanCard: some View {
         Card {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader("扫描仪表二维码", subtitle: "在仪表「升级」界面查看")
-                Text("让仪表进入升级界面，屏幕上会出现二维码。扫描后即可读取该仪表的全部固件版本。")
+                SectionHeader("按仪表机型查询", subtitle: "可选：扫描仪表升级二维码")
+                Text("当前车型的 LCM 固件已经直接显示。只有列表为空、或要看其他仪表时，才需要扫描仪表升级界面上的二维码。")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
                 HStack(spacing: Theme.Spacing.sm) {
@@ -87,12 +157,15 @@ struct InstrumentFirmwareView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .padding(8)
-                    .background(Theme.Palette.surfaceSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+                    .background(
+                        Theme.Palette.surfaceSecondary,
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
+                    )
 
                 if !machineType.isEmpty {
                     InfoRow("机型", value: machineType)
-                    if !currentVersion.isEmpty {
-                        InfoRow("仪表当前版本", value: currentVersion)
+                    if !qrVersion.isEmpty {
+                        InfoRow("仪表当前版本", value: qrVersion)
                     }
                 }
             }
@@ -100,21 +173,21 @@ struct InstrumentFirmwareView: View {
     }
 
     @ViewBuilder
-    private var versionList: some View {
-        if isLoading {
-            ProgressView().padding(.top, 20)
-        } else if versions.isEmpty {
+    private var qrSection: some View {
+        if isLoadingQR {
+            ProgressView().padding(.top, 10)
+        } else if qrVersions.isEmpty {
             Card {
                 EmptyStateView(
-                    systemImage: "rectangle.on.rectangle.angled",
-                    title: loadedOnce ? "没有可下载的仪表固件" : "先扫描仪表二维码",
-                    message: loadedOnce ? "该机型暂未发布仪表固件。" : "扫描后会列出该仪表的全部历史版本。"
+                    systemImage: "tray",
+                    title: "该机型没有可下载固件",
+                    message: "云端 `getInstrumentList` 未返回该机型的版本。"
                 )
             }
         } else {
             VStack(spacing: Theme.Spacing.sm) {
-                SectionHeader("可下载版本", subtitle: "共 \(versions.count) 个")
-                ForEach(versions) { item in
+                SectionHeader("机型 \(machineType)", subtitle: "共 \(qrVersions.count) 个版本")
+                ForEach(qrVersions) { item in
                     NavigationLink {
                         FirmwareDetailView(item: item).environmentObject(env)
                     } label: {
@@ -145,11 +218,45 @@ struct InstrumentFirmwareView: View {
         }
     }
 
+    private func versionRow(_ item: FirmwareItem) -> some View {
+        NavigationLink {
+            FirmwareDetailView(item: item).environmentObject(env)
+        } label: {
+            HStack(spacing: Theme.Spacing.sm) {
+                Image(systemName: "arrow.down.circle")
+                    .foregroundStyle(Theme.Palette.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.versionName)
+                        .font(Theme.Font.body)
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                        .lineLimit(1)
+                    if let notes = item.releaseNotes, !notes.isEmpty {
+                        Text(notes)
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer()
+                if let crc = item.crc32, !crc.isEmpty {
+                    Text(crc.prefix(8))
+                        .font(Theme.Font.mono)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .buttonStyle(.plain)
+    }
+
     private var helpCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 6) {
                 SectionHeader("说明")
-                Text("仪表固件与车型固件是两个入口：车型固件（PKE / TCS / LCM）按 pkeCode 查询；仪表固件必须按仪表二维码里的机型查询。")
+                Text("当前车型固件来自 `getFirmWareList/redis/{pkeCode}` / `getFirmWareHistory/{pkeCode}` 的 `LCM固件` 分组，不需要扫码。")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                Text("如果该车型没有 LCM 版本，再扫描仪表升级界面的二维码：`machinetype` 会用于 `getInstrumentList?firmware=<machinetype>`。")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
                 Text("刷写仪表前请保持车辆上电、手机与仪表距离 2 米内。")
@@ -157,6 +264,18 @@ struct InstrumentFirmwareView: View {
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
         }
+    }
+
+    // MARK: - 扫码 / 缓存
+
+    /// 扫过之后记住机型，下次自动恢复；但当前车型区块始终独立展示。
+    private func restoreCached() async {
+        guard machineType.isEmpty,
+              let cached = UserDefaults.standard.string(forKey: cacheKey),
+              !cached.isEmpty else { return }
+        machineType = cached
+        qrVersion = cached.split(separator: "_").last.map(String.init) ?? ""
+        await loadQR()
     }
 
     private func applyQR(_ raw: String) {
@@ -168,25 +287,25 @@ struct InstrumentFirmwareView: View {
             return
         }
         machineType = type
-        currentVersion = type.split(separator: "_").last.map(String.init) ?? ""
+        qrVersion = type.split(separator: "_").last.map(String.init) ?? ""
         UserDefaults.standard.set(type, forKey: cacheKey)
         errorText = nil
-        Task { await load() }
+        Task { await loadQR() }
     }
 
-    private func load() async {
+    private func loadQR() async {
         guard !machineType.isEmpty else { return }
-        isLoading = true
-        loadedOnce = true
+        isLoadingQR = true
+        qrLoadedOnce = true
         errorText = nil
-        defer { isLoading = false }
+        defer { isLoadingQR = false }
         do {
-            versions = try await env.api.loadInstrumentFirmware(
+            qrVersions = try await env.api.loadInstrumentFirmware(
                 machineType: machineType,
                 itemCode: vehicle?.modelCode
             )
-            if versions.isEmpty {
-                errorText = "云端没有返回该机型的仪表固件。"
+            if qrVersions.isEmpty {
+                errorText = "云端没有返回机型 \(machineType) 的仪表固件。"
             }
         } catch {
             errorText = error.localizedDescription
@@ -213,7 +332,7 @@ struct InstrumentFirmwareView: View {
     }
 }
 
-/// 简易二维码扫描器。
+/// 简易二维码扫描器（仅在“按仪表机型查询”时使用）。
 struct QRScannerView: UIViewControllerRepresentable {
     let onCode: (String) -> Void
 

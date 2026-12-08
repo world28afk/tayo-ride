@@ -133,7 +133,7 @@ struct FirmwareCenterView: View {
             NavigationLink {
                 InstrumentFirmwareView().environmentObject(env)
             } label: {
-                entryRow(title: "仪表固件", subtitle: "扫描仪表二维码后查询", systemImage: "qrcode.viewfinder")
+                entryRow(title: "仪表固件", subtitle: "当前车型 LCM 固件，可直接查询", systemImage: "rectangle.on.rectangle.angled")
             }
             .buttonStyle(.plain)
 

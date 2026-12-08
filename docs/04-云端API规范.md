@@ -163,13 +163,16 @@ X-Token: <accessToken>
 
 | 方法 | 路径 | 主要参数 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/pkeapp/gx/pke/version/getFirmWareList/redis` | `pkeCode` | 可升级固件（无记录时返回业务错误） |
-| GET | `/pkeapp/gx/pke/version/getInstrumentList` | `firmware=1\|2\|3`, `itemCode` | **仪表/ECU/PKE 版本列表**，返回 `firmwareVersionList` |
+| GET | `/pkeapp/gx/pke/version/getFirmWareList/redis/{pkeCode}` | `pkeCode` | 当前车型全部固件分组（`LCM固件` 即仪表固件） |
+| GET | `/pkeapp/gx/pke/version/getFirmWareHistory/{pkeCode}` | `pkeCode` | 当前车型历史固件分组（同样含 `LCM固件`） |
+| GET | `/pkeapp/gx/pke/version/getInstrumentList` | `firmware=<machinetype>`, `itemCode` | **按仪表机型**查版本；`machinetype` 来自仪表二维码（如 `ZT150X_1.62`） |
 | GET | `/pkeapp/file/baseUrl` | — | 文件基址（图片 / 固件 / PDF） |
 | GET | `/pkeapp/gx/pke/version/pushtime/...` | — | 升级预约 |
 
-> **`getFirmWareHistory` / `getFirmwareByID` 在当前服务端不存在**（返回 `No static resource ...`）。
-> 历史版本请用 `getInstrumentList` 的 `firmwareVersionList`。
+> **当前车型的仪表固件不需要扫码**：`getFirmWareList/redis/{pkeCode}` /
+> `getFirmWareHistory/{pkeCode}` 的 `LCM固件` 分组就是当前车型的仪表固件与历史版本。
+> `getInstrumentList` 只用于“按仪表机型查询”（二维码里的 `machinetype`），
+> 且 `firmware` 是必填参数，只传 `itemCode` 会返回 400。
 
 ### 3.3 授权 / 钥匙
 
