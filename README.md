@@ -5,8 +5,8 @@
 原版 `com.tayo.msbox 1.67` 界面老旧、交互混乱；本项目参考九号出行（`cn.ninebot.segway 6.10.14`）的信息层级与视觉语言，在保留全部原有功能的前提下重写，并补齐油耗、固件、投屏导航、无感钥匙等能力。
 
 - 目标平台：iOS 17+
-- 技术栈：SwiftUI + CoreBluetooth + MapKit + LiquidGlassKit + Swift Package
-- 视觉：九号式浅色留白、蓝色主强调、品牌字背板车辆 Hero、系统级 Liquid Glass
+- 技术栈：SwiftUI + CoreBluetooth + MapKit + Swift Package
+- 视觉：九号式浅色留白、红色主强调、品牌字背板车辆 Hero、轻量卡片
 - 状态：0.4.0，云端接口 / BLE / 固件 / 轨迹已打通；4G 指令层已定位到登录帧与 RSA 包络
 
 ---
@@ -20,7 +20,7 @@
 ├── TayoRide/
 │   ├── project.yml             XcodeGen 工程定义
 │   ├── App/                    入口、依赖容器、Tab、全局 Toast
-│   ├── DesignSystem/           Theme、组件、Liquid Glass 背景
+│   ├── DesignSystem/           Theme、组件、轻量卡片
 │   ├── Features/               登录/首页/车辆/骑行/油耗/固件/导航/服务/我的
 │   ├── Services/               API、BLE、4G Socket、存储、OTA、通知
 │   ├── Packages/TayoCore/      纯逻辑包（协议/加密/模型/API + 单测）
@@ -43,14 +43,11 @@
 - 保留实时前/后胎压；电瓶电压统一在 Hero 下方展示，避免重复。
 - 常用功能改为六宫格彩色图标。
 
-### Liquid Glass
+### 性能与材质
 
-- 接入 [DnV1eX/LiquidGlassKit](https://github.com/DnV1eX/LiquidGlassKit) 1.0.1：
-  - iOS 26+ 使用系统 `UIGlassEffect`；
-  - iOS 17–18 使用 Metal 着色器回退：真实背景采样、折射、色散、Fresnel 边缘高光、按压交互。
-- `DesignSystem/LiquidGlassSurface.swift` 提供 SwiftUI `liquidGlassBackground(...)`。
-- Card、状态胶囊、操作卡、导航/轨迹卡、常用功能格、顶部网络胶囊均使用玻璃材质。
-- 构建使用 Xcode 26.3（Swift 6.2），部署目标仍为 iOS 17。
+- 0.4.0 曾尝试 LiquidGlassKit 的 Metal 液态玻璃，但在多个 Card/按钮上同时做背景采样会明显掉帧；现已移除该依赖。
+- 统一使用系统 `.ultraThinMaterial` / 纯色 `surface`，只保留少量静态渐变与细描边，滚动优先保证流畅。
+- 首页 Hero、操作卡、状态胶囊、导航/轨迹卡都保持轻量，不再叠加多层模糊或阴影。
 
 ### 其他
 
@@ -102,7 +99,7 @@ xcodegen generate
 open TayoRide.xcodeproj
 ```
 
-需要 **Xcode 26.2+**（LiquidGlassKit 使用 Swift 6.2 tools）。部署目标 iOS 17。
+需要 **Xcode 15+**。部署目标 iOS 17。
 
 ```bash
 cd TayoRide/Packages/TayoCore
@@ -158,7 +155,7 @@ mark   *ULoc, 上锁 / *UClear, 解锁 / *UChase, 寻车 / *UF, 闪灯 / *RE, �
 | --- | --- |
 | 登录 / 车辆 / 首页 | ✅ mgw 209 实测登录成功 |
 | 首页九号式 Hero / 动态车辆图 / 网络状态 | ✅ |
-| Liquid Glass（iOS 17+ 回退） | ✅ LiquidGlassKit |
+| Liquid Glass（轻量材质） | ✅ 系统材质 / 纯色轻卡 |
 | BLE 连接 / 握手 / 上锁解锁 / 油箱盖 / 座垫 | ✅ |
 | 蓝牙无感钥匙 | ✅ |
 | 油耗记录 | ✅ |

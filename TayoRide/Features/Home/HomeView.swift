@@ -127,10 +127,7 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 11)
                 .padding(.vertical, 7)
-                .liquidGlassBackground(
-                    cornerRadius: 999,
-                    tint: UIColor(Theme.Palette.surface.opacity(0.42))
-                )
+                .background(Theme.Palette.surface, in: Capsule())
             }
             .buttonStyle(.plain)
 
@@ -141,7 +138,7 @@ struct HomeView: View {
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Theme.Palette.textPrimary)
                     .frame(width: 38, height: 38)
-                    .liquidGlassBackground(cornerRadius: 19)
+                    .background(Theme.Palette.surface, in: Circle())
             }
             .buttonStyle(.plain)
         }
@@ -177,10 +174,7 @@ struct HomeView: View {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [
-                            Color(light: 0xDCE9FF, dark: 0x111B2E),
-                            Color(light: 0xEFF5FF, dark: 0x0A101D)
-                        ],
+                        colors: [Theme.Palette.surfaceSecondary, Theme.Palette.surface],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
@@ -188,7 +182,7 @@ struct HomeView: View {
 
             Text("zontes")
                 .font(.system(size: 108, weight: .black, design: .rounded))
-                .foregroundStyle(Color.white.opacity(0.52))
+                .foregroundStyle(Theme.Palette.textPrimary.opacity(0.07))
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
                 .offset(x: 10, y: 74)
@@ -253,9 +247,9 @@ struct HomeView: View {
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.45), lineWidth: 0.8)
+                .strokeBorder(Theme.Palette.separator.opacity(0.7), lineWidth: 0.6)
         )
-        .shadow(color: Theme.Palette.accent.opacity(0.10), radius: 22, x: 0, y: 14)
+        .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 5)
     }
 
     // MARK: - 胎压 / 电压（官方 getHomeData 字段）
@@ -379,7 +373,7 @@ struct HomeView: View {
     private var actionCard: some View {
         VStack(spacing: 16) {
             HStack(alignment: .top, spacing: 10) {
-                actionCircle("打开座桶", "suitcase.fill", Theme.Palette.violet) {
+                actionCircle("打开座桶", "suitcase.fill", Theme.Palette.accent) {
                     perform(.seat)
                 }
 
@@ -411,7 +405,7 @@ struct HomeView: View {
                 }
                 .frame(maxWidth: .infinity)
 
-                actionCircle("更多功能", "square.grid.2x2.fill", Theme.Palette.cyan) {
+                actionCircle("更多功能", "square.grid.2x2.fill", Theme.Palette.accent) {
                     showSettings = true
                 }
             }
@@ -422,25 +416,22 @@ struct HomeView: View {
                 smallAction("感应解锁", "lock.open.fill", Theme.Palette.accent) {
                     showConnection = true
                 }
-                smallAction("用车人", "person.2.fill", Theme.Palette.mint) {
+                smallAction("用车人", "person.2.fill", Theme.Palette.success) {
                     showAuth = true
                 }
-                smallAction("闪灯鸣笛", "light.beacon.max.fill", Theme.Palette.orange) {
+                smallAction("闪灯鸣笛", "light.beacon.max.fill", Theme.Palette.warning) {
                     chase()
                 }
             }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 18)
-        .liquidGlassBackground(
-            cornerRadius: 26,
-            tint: UIColor(Theme.Palette.surface.opacity(0.52))
-        )
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.55), lineWidth: 0.8)
+                .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.6)
         )
-        .shadow(color: Color.black.opacity(0.07), radius: 16, x: 0, y: 8)
+        .shadow(color: Color.black.opacity(0.04), radius: 10, x: 0, y: 4)
     }
 
     private func actionCircle(
@@ -609,10 +600,7 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 108, alignment: .leading)
             .padding(Theme.Spacing.sm)
-            .liquidGlassBackground(
-                cornerRadius: Theme.Radius.md,
-                tint: UIColor(Theme.Palette.surface.opacity(0.42))
-            )
+            .background(Theme.Palette.surface)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -688,7 +676,7 @@ struct HomeView: View {
             NavigationLink {
                 TrackHistoryView().environmentObject(env)
             } label: {
-                tile("历史轨迹", "近 7 天", "map.fill", color: Theme.Palette.violet)
+                tile("历史轨迹", "近 7 天", "map.fill", color: Theme.Palette.accent)
             }
             .buttonStyle(.plain)
         }
@@ -714,10 +702,7 @@ struct HomeView: View {
         }
         .padding(Theme.Spacing.md)
         .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
-        .liquidGlassBackground(
-            cornerRadius: Theme.Radius.md,
-            tint: UIColor(Theme.Palette.surface.opacity(0.45))
-        )
+        .background(Theme.Palette.surface)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
     }
 
@@ -728,10 +713,10 @@ struct HomeView: View {
             SectionHeader("常用功能")
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: Theme.Spacing.sm) {
                 gridItem("车辆定位", "mappin.and.ellipse", color: Theme.Palette.accent) { showLocation = true }
-                gridItem("车辆设置", "slider.horizontal.3", color: Theme.Palette.violet) { showSettings = true }
-                gridItem("固件中心", "shippingbox", color: Theme.Palette.cyan) { showFirmware = true }
-                gridItem("授权管理", "person.badge.key", color: Theme.Palette.mint) { showAuth = true }
-                gridItem("骑行轨迹", "chart.bar.xaxis", color: Theme.Palette.orange) { showTracks = true }
+                gridItem("车辆设置", "slider.horizontal.3", color: Theme.Palette.accent) { showSettings = true }
+                gridItem("固件中心", "shippingbox", color: Theme.Palette.accent) { showFirmware = true }
+                gridItem("授权管理", "person.badge.key", color: Theme.Palette.success) { showAuth = true }
+                gridItem("骑行轨迹", "chart.bar.xaxis", color: Theme.Palette.warning) { showTracks = true }
                 gridItem("故障诊断", "stethoscope", color: Theme.Palette.warning) { showFaults = true }
             }
         }
@@ -759,10 +744,7 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .liquidGlassBackground(
-                cornerRadius: Theme.Radius.md,
-                tint: UIColor(Theme.Palette.surface.opacity(0.42))
-            )
+            .background(Theme.Palette.surface)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
         .buttonStyle(.plain)

@@ -9,35 +9,28 @@ public enum Theme {
     // MARK: - 颜色
 
     public enum Palette {
-        /// 主强调色（九号式蓝）
-        public static let accent = Color(light: 0x2F6BFF, dark: 0x5B8CFF)
-        /// 品牌红，仅用于品牌标识/危险强调
-        public static let brand = Color(light: 0xE23A2E, dark: 0xFF5A4E)
+        /// 品牌主色（升仕红）
+        public static let accent = Color(light: 0xE23A2E, dark: 0xFF5A4E)
         /// 主色上的文字
         public static let onAccent = Color(light: 0xFFFFFF, dark: 0xFFFFFF)
-        /// 页面背景（极浅蓝灰）
-        public static let background = Color(light: 0xF3F6FB, dark: 0x0B0F18)
+        /// 页面背景
+        public static let background = Color(light: 0xF4F5F7, dark: 0x0E0F12)
         /// 卡片背景
-        public static let surface = Color(light: 0xFFFFFF, dark: 0x151A24)
+        public static let surface = Color(light: 0xFFFFFF, dark: 0x1A1C21)
         /// 次级卡片 / 内嵌块
-        public static let surfaceSecondary = Color(light: 0xEDF2FA, dark: 0x1E2532)
-        /// 主文字（深海军蓝）
-        public static let textPrimary = Color(light: 0x111827, dark: 0xF5F7FB)
+        public static let surfaceSecondary = Color(light: 0xEFF1F4, dark: 0x24272E)
+        /// 主文字
+        public static let textPrimary = Color(light: 0x121417, dark: 0xF5F6F8)
         /// 次文字
         public static let textSecondary = Color(light: 0x6B7280, dark: 0x9CA3AF)
         /// 分割线
-        public static let separator = Color(light: 0xE3E9F2, dark: 0x2A3240)
+        public static let separator = Color(light: 0xE5E7EB, dark: 0x2E323A)
         /// 成功
         public static let success = Color(light: 0x1FA971, dark: 0x34D399)
         /// 警告
         public static let warning = Color(light: 0xF59E0B, dark: 0xFBBF24)
         /// 危险
         public static let danger = Color(light: 0xDC2626, dark: 0xF87171)
-        /// 辅助色：青、紫、橙、绿
-        public static let cyan = Color(light: 0x06B6D4, dark: 0x22D3EE)
-        public static let violet = Color(light: 0x7C5CFF, dark: 0xA78BFA)
-        public static let orange = Color(light: 0xFF8A3D, dark: 0xFFA76B)
-        public static let mint = Color(light: 0x10B981, dark: 0x34D399)
     }
 
     // MARK: - 间距

@@ -1,34 +1,5 @@
 import SwiftUI
 
-// MARK: - 背景
-
-/// 动态玻璃背景：深色/浅色下都提供缓慢变化的柔和色层，作为半透明材质的采样底。
-public struct AppBackdrop: View {
-    public init() {}
-
-    public var body: some View {
-        ZStack {
-            Theme.Palette.background
-            Circle()
-                .fill(Theme.Palette.accent.opacity(0.18))
-                .frame(width: 420, height: 420)
-                .blur(radius: 110)
-                .offset(x: -140, y: -220)
-            Circle()
-                .fill(Color.blue.opacity(0.12))
-                .frame(width: 380, height: 380)
-                .blur(radius: 120)
-                .offset(x: 160, y: 260)
-            Circle()
-                .fill(Color.white.opacity(0.10))
-                .frame(width: 260, height: 260)
-                .blur(radius: 90)
-                .offset(x: 120, y: -300)
-        }
-        .ignoresSafeArea()
-    }
-}
-
 // MARK: - 容器
 
 public struct Card<Content: View>: View {
@@ -44,24 +15,12 @@ public struct Card<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .liquidGlassBackground(cornerRadius: Theme.Radius.md)
+            .background(Theme.Palette.surface)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.42),
-                                Theme.Palette.separator.opacity(0.35),
-                                Color.white.opacity(0.08)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.8
-                    )
+                    .strokeBorder(Theme.Palette.separator.opacity(0.6), lineWidth: 0.5)
             )
-            .shadow(color: Color.black.opacity(0.10), radius: 18, x: 0, y: 10)
     }
 }
 
@@ -253,21 +212,9 @@ public struct SecondaryButton: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .liquidGlassBackground(cornerRadius: Theme.Radius.md, tint: UIColor(Theme.Palette.surface.opacity(0.18)))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.55), Theme.Palette.separator.opacity(0.35)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.8
-                    )
-            )
+            .background(Theme.Palette.surfaceSecondary)
             .foregroundStyle(Theme.Palette.textPrimary)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-            .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 5)
         }
         .buttonStyle(.plain)
     }
@@ -289,8 +236,7 @@ public struct StatusPill: View {
             .font(Theme.Font.caption)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .liquidGlassBackground(cornerRadius: 999, tint: UIColor(color.opacity(0.18)))
-            .overlay(Capsule().strokeBorder(color.opacity(0.30), lineWidth: 0.6))
+            .background(color.opacity(0.14))
             .foregroundStyle(color)
             .clipShape(Capsule())
     }
