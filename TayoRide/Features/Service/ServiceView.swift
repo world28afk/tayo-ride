@@ -86,7 +86,7 @@ struct ServiceView: View {
         VStack(spacing: Theme.Spacing.sm) {
             SectionHeader("车辆服务")
             NavigationLink { VehicleSettingsView().environmentObject(env) } label: {
-                row("车辆设置", "ESS 双闪、坐垫键、参数读写", "slider.horizontal.3")
+                row("车辆设置", "PKE 设置 · 钥匙检测 · 断电与报警", "slider.horizontal.3")
             }
             .buttonStyle(.plain)
 

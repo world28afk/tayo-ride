@@ -350,6 +350,52 @@ final class CarSocketFrameTests: XCTestCase {
     }
 }
 
+final class PKESettingsTests: XCTestCase {
+
+    func testParseReadParam() {
+        let settings = PKESettings.parse("AT+READ_PARAM=5,2,10,1,0,1")
+        XCTAssertEqual(settings?.keyMode, .immediate)
+        XCTAssertEqual(settings?.timeoutMinutes, 10)
+        XCTAssertEqual(settings?.ess, true)
+        XCTAssertEqual(settings?.seatDoublePress, false)
+        XCTAssertEqual(settings?.handbrake, true)
+    }
+
+    func testParseToleratesHashAndNewline() {
+        let settings = PKESettings.parse("READ_PARAM=5,0,30,0,1,0#\r\n")
+        XCTAssertEqual(settings?.keyMode, .startupOnly)
+        XCTAssertEqual(settings?.timeoutMinutes, 30)
+        XCTAssertEqual(settings?.ess, false)
+        XCTAssertEqual(settings?.seatDoublePress, true)
+        XCTAssertEqual(settings?.handbrake, false)
+    }
+
+    func testPayload() {
+        var settings = PKESettings()
+        settings.keyMode = .afterIdle
+        settings.timeoutMinutes = 15
+        settings.ess = true
+        settings.seatDoublePress = true
+        settings.handbrake = false
+        XCTAssertEqual(settings.atPayload, "5,1,15,1,1,0")
+        XCTAssertTrue(settings.isComplete)
+    }
+
+    func testIncompletePayload() {
+        var settings = PKESettings()
+        settings.keyMode = .afterIdle
+        XCTAssertNil(settings.atPayload)
+        XCTAssertFalse(settings.isComplete)
+    }
+
+    func testKeyModeDisplayOrder() {
+        XCTAssertEqual(PKESettings.KeyMode.displayOrder, [.immediate, .afterIdle, .startupOnly])
+        XCTAssertEqual(PKESettings.KeyMode.immediate.rawValue, 2)
+        XCTAssertEqual(PKESettings.KeyMode.afterIdle.rawValue, 1)
+        XCTAssertEqual(PKESettings.KeyMode.startupOnly.rawValue, 0)
+    }
+}
+
 final class RSACipherTests: XCTestCase {
 
     /// 公钥必须是与 `analysis/4g_rsa_public.der` 一致的完整 294 字节 SPKI。
