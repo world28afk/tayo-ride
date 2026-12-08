@@ -150,7 +150,7 @@ public enum CarSocketFrames {
 
     /// `*AM,1,1#` 上锁成功（云端 lock = 0，即「关锁」）；`*AM,2,1#` 解锁成功。
     public static func lockState(from message: String) -> Bool? {
-        guard let result = action(from: message), result.success else { return nil }
+        guard let result = Self.action(from: message), result.success else { return nil }
         switch result.action {
         case Mark.lock.action: return true
         case Mark.unlock.action: return false
@@ -159,7 +159,7 @@ public enum CarSocketFrames {
     }
 
     public static func succeeded(_ message: String, action: Int) -> Bool {
-        if let result = action(from: message) {
+        if let result = Self.action(from: message) {
             return result.action == action && result.success
         }
         return message.hasSuffix("OK")
@@ -168,7 +168,7 @@ public enum CarSocketFrames {
     /// 服务端拒绝：`FAIL` 或 `*AM,<action>,0#`。
     public static func failed(_ message: String, action: Int? = nil) -> Bool {
         if message.contains("FAIL") { return true }
-        guard let result = action(from: message) else { return false }
+        guard let result = Self.action(from: message) else { return false }
         if let action, result.action != action { return false }
         return !result.success
     }
