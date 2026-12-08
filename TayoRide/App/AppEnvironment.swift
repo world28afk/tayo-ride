@@ -172,6 +172,7 @@ public final class AppEnvironment: ObservableObject {
     private func forwardChildChanges() {
         let publishers: [ObservableObjectPublisher] = [
             session.objectWillChange,
+            api.objectWillChange,
             fuel.objectWillChange,
             ble.objectWillChange,
             proximity.objectWillChange,

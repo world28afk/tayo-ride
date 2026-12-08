@@ -31,10 +31,10 @@ struct LoginView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text("升仕智行")
+            Text("仕途")
                 .font(.system(size: 34, weight: .bold, design: .rounded))
                 .foregroundStyle(Theme.Palette.textPrimary)
-            Text("连接你的摩托车，掌握每一次出发")
+            Text("升仕的旅途，掌握每一次出发")
                 .font(Theme.Font.body)
                 .foregroundStyle(Theme.Palette.textSecondary)
         }

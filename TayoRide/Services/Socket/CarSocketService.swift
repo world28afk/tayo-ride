@@ -53,7 +53,7 @@ final class CarSocketService: ObservableObject {
 
     private let host = "www.sharpon.com"
     private let port: UInt16 = 4510
-    private let queue = DispatchQueue(label: "com.tayo.ride.carsocket")
+    private let queue = DispatchQueue(label: "com.world28.zontesapp.carsocket")
 
     private var connection: NWConnection?
     private var buffer = Data()

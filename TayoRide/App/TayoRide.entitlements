@@ -8,7 +8,7 @@
     <true/>
     <key>com.apple.security.application-groups</key>
     <array>
-        <string>group.com.tayo.ride</string>
+        <string>group.com.world28.zontesapp</string>
     </array>
 </dict>
 </plist>

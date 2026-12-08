@@ -18,7 +18,6 @@ struct HomeView: View {
     @State private var showVehicleInfo = false
     @State private var showCommLog = false
     @State private var showDigitalKey = false
-    @State private var showBluetoothKey = false
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
     private var telemetry: VehicleTelemetry { model.snapshot.telemetry }
@@ -29,10 +28,9 @@ struct HomeView: View {
                 VStack(spacing: Theme.Spacing.lg) {
                     topBar
                     vehicleHero
-                    locationBar
                     metricRow
-                    coreStatusGrid
-                    controlZone
+                    actionRow
+                    tireVoltageCard
                     vehicleModules
                     if model.menu.ota { firmwareBanner }
                     twoTiles
@@ -62,11 +60,6 @@ struct HomeView: View {
             .sheet(isPresented: $showDigitalKey) {
                 NavigationStack {
                     DigitalKeyView().environmentObject(env)
-                }
-            }
-            .sheet(isPresented: $showBluetoothKey) {
-                NavigationStack {
-                    BluetoothKeyView().environmentObject(env)
                 }
             }
             .navigationDestination(isPresented: $showLocation) {
@@ -165,6 +158,19 @@ struct HomeView: View {
         env.session.vehicles + env.session.localVehicles
     }
 
+    /// 每辆车按云端 `indexImg` / `smallImg` 取图，绝对不用固定图。
+    /// 图片基址来自 `/pkeapp/file/baseUrl` 的 `imagePath`。
+    private var vehicleImageURL: URL? {
+        if let name = vehicle?.imageName, !name.isEmpty {
+            if name.hasPrefix("http") { return URL(string: name) }
+            if let base = env.api.filePaths?.imagePath, !base.isEmpty {
+                return URL(string: base + name)
+            }
+            return URL(string: name)
+        }
+        return vehicle?.imageURL
+    }
+
     private var vehicleHero: some View {
         VStack(spacing: Theme.Spacing.md) {
             ZStack(alignment: .topTrailing) {
@@ -177,7 +183,7 @@ struct HomeView: View {
                         )
                     )
 
-                AsyncImage(url: env.api.filePaths?.imageURL(vehicle?.imageName)) { phase in
+                AsyncImage(url: vehicleImageURL) { phase in
                     switch phase {
                     case .success(let image):
                         image
@@ -192,10 +198,11 @@ struct HomeView: View {
                             .frame(maxWidth: .infinity, maxHeight: 170)
                     }
                 }
+                .id(vehicle?.pkeCode ?? "none")
                 .frame(maxWidth: .infinity)
                 .frame(height: 190)
 
-                StatusPill(lockText, color: lockColor)
+                StatusPill(networkText, color: networkColor)
                     .padding(Theme.Spacing.md)
             }
             .frame(height: 190)
@@ -209,95 +216,67 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - 定位条
+    // MARK: - 胎压 / 电压（官方 getHomeData 字段）
 
-    private var locationBar: some View {
-        Button {
-            showLocation = true
-        } label: {
-            HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "mappin.and.ellipse")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.accent)
-                Text(locationText)
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .lineLimit(1)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.Palette.textSecondary.opacity(0.6))
-            }
-            .padding(.horizontal, Theme.Spacing.sm)
-            .padding(.vertical, 10)
-            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var locationText: String {
-        guard let loc = model.snapshot.location else { return "查看车辆定位" }
-        return String(format: "%.5f, %.5f", loc.latitude, loc.longitude)
-    }
-
-    // MARK: - 8 项核心车况
-
-    private var coreStatusGrid: some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            HStack(spacing: Theme.Spacing.sm) {
-                tireTile(
+    /// 首页恢复原布局后保留的实时车况：前/后胎压 + 电瓶电压。
+    private var tireVoltageCard: some View {
+        Card {
+            HStack(spacing: 0) {
+                liveMetric(
                     "前轮胎压",
-                    value: telemetry.pressureFront,
-                    rated: vehicle?.ratedFrontPressure,
-                    fallback: 195
+                    value: telemetry.pressureFront.map { String(format: "%.0f", $0) } ?? "--",
+                    unit: "kPa",
+                    status: tireStatus(telemetry.pressureFront, rated: vehicle?.ratedFrontPressure, fallback: 195)
                 )
-                tireTile(
+                Divider().frame(height: 44)
+                liveMetric(
                     "后轮胎压",
-                    value: telemetry.pressureRear,
-                    rated: vehicle?.ratedRearPressure,
-                    fallback: 230
+                    value: telemetry.pressureRear.map { String(format: "%.0f", $0) } ?? "--",
+                    unit: "kPa",
+                    status: tireStatus(telemetry.pressureRear, rated: vehicle?.ratedRearPressure, fallback: 230)
                 )
-            }
-
-            LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible())],
-                spacing: Theme.Spacing.sm
-            ) {
-                miniStatus("最快速度", value: numberText(telemetry.maxSpeed), unit: "km/h")
-                miniStatus("下次保养", value: nextMaintenanceText, unit: "km")
-                miniStatus("电瓶电压", value: voltageText, unit: "V")
-                miniStatus("GPS 卫星", value: telemetry.satelliteCount.map { String($0) } ?? "--", unit: "颗")
+                Divider().frame(height: 44)
+                liveMetric(
+                    "电瓶电压",
+                    value: voltageText,
+                    unit: "V",
+                    status: (text: telemetry.voltage == nil ? "--" : "实时", color: Theme.Palette.textSecondary)
+                )
             }
         }
     }
 
-    private func tireTile(_ title: String, value: Double?, rated: Double?, fallback: Double) -> some View {
-        let status = tireStatus(value, rated: rated, fallback: fallback)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
+    private func liveMetric(
+        _ title: String,
+        value: String,
+        unit: String,
+        status: (text: String, color: Color)
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
                 Text(title)
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
-                Spacer()
+                Spacer(minLength: 2)
                 Text(status.text)
-                    .font(.system(size: 10, weight: .bold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .font(.system(size: 9, weight: .bold))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
                     .background(status.color.opacity(0.15), in: Capsule())
                     .foregroundStyle(status.color)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value.map { String(format: "%.0f", $0) } ?? "--")
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value)
                     .font(Theme.Font.metric)
                     .foregroundStyle(Theme.Palette.textPrimary)
-                Text("kPa")
+                    .contentTransition(.numericText())
+                Text(unit)
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.sm)
-        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.sm)
     }
 
     private func tireStatus(_ value: Double?, rated: Double?, fallback: Double) -> (text: String, color: Color) {
@@ -310,126 +289,22 @@ struct HomeView: View {
         return (delta > 0 ? "偏高" : "偏低", Theme.Palette.warning)
     }
 
-    private func miniStatus(_ title: String, value: String, unit: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(Theme.Font.caption)
-                .foregroundStyle(Theme.Palette.textSecondary)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value)
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                Text(unit)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.sm)
-        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+    // MARK: - 网络状态
+
+    /// `getHomeData.istate`：1 = 车辆在线，0 = 离线。
+    private var networkText: String {
+        guard let online = telemetry.isPowerOn else { return "网络未知" }
+        return online ? "网络在线" : "网络离线"
     }
 
-    // MARK: - 控车区
-
-    private var controlZone: some View {
-        Card {
-            VStack(spacing: Theme.Spacing.md) {
-                if effectiveLocked == false {
-                    Button {
-                        perform(.lock)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "lock.fill")
-                            Text("已解锁 · 点击锁车")
-                        }
-                        .font(Theme.Font.headline)
-                        .foregroundStyle(Theme.Palette.onAccent)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(Theme.Palette.success, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    SlideToUnlock { perform(.unlock) }
-                }
-
-                HStack(spacing: Theme.Spacing.sm) {
-                    bigAction("打开坐垫", icon: "suitcase.fill") { perform(.seat) }
-                    bigAction("打开油箱", icon: "fuelpump.fill") { perform(.fuelTank) }
-                }
-
-                Button {
-                    showBluetoothKey = true
-                } label: {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "key.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Theme.Palette.accent)
-                            .frame(width: 34, height: 34)
-                            .background(Theme.Palette.accent.opacity(0.12), in: Circle())
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("蓝牙钥匙")
-                                .font(Theme.Font.headline)
-                                .foregroundStyle(Theme.Palette.textPrimary)
-                            Text(env.proximity.settings.enabled ? "无感解锁 · \(env.proximity.settings.distance.title)距离" : "未开启 · 点击设置")
-                                .font(Theme.Font.caption)
-                                .foregroundStyle(Theme.Palette.textSecondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(Theme.Palette.textSecondary.opacity(0.6))
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func bigAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.accent)
-                Text(title)
-                    .font(Theme.Font.body)
-                    .foregroundStyle(Theme.Palette.textPrimary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(Theme.Palette.surfaceSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var effectiveLocked: Bool? {
-        env.ble.lockState ?? env.carSocket.remoteLocked ?? telemetry.isLocked
-    }
-
-    private var lockText: String {
-        // 优先 BLE 回调；没有 BLE 时用 4G 远控回包；最后用云端 lock（0=关锁）。
-        guard let locked = effectiveLocked else { return "状态未知" }
-        return locked ? "已上锁" : "已解锁"
-    }
-
-    private var lockColor: Color {
-        guard let locked = effectiveLocked else { return Theme.Palette.textSecondary }
-        return locked ? Theme.Palette.success : Theme.Palette.warning
+    private var networkColor: Color {
+        guard let online = telemetry.isPowerOn else { return Theme.Palette.textSecondary }
+        return online ? Theme.Palette.success : Theme.Palette.warning
     }
 
     private var voltageText: String {
         guard let v = telemetry.voltage else { return "--" }
         return String(format: "%.1f", v)
-    }
-
-    /// 下次保养的绝对里程 = 当前总里程 + 剩余保养里程。
-    private var nextMaintenanceText: String {
-        guard let remaining = telemetry.maintenanceMileage else { return "--" }
-        if let odometer = telemetry.odometer {
-            return String(format: "%.0f", odometer + remaining)
-        }
-        return String(format: "%.0f", remaining)
     }
 
     private func heroMetric(_ title: String, value: String, unit: String) -> some View {

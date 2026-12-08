@@ -126,7 +126,7 @@ public final class TCPFrameTransport: ProjectionTransport {
 
     private let host: String
     private let port: UInt16
-    private let queue = DispatchQueue(label: "com.tayo.ride.projection")
+    private let queue = DispatchQueue(label: "com.world28.zontesapp.projection")
     private var connection: NWConnection?
     private var isReady = false
 

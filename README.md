@@ -1,6 +1,6 @@
-# 升仕智行（TayoRide）
+# 仕途（TayoRide）
 
-升仕摩托车 App 的重制版。原版 `com.tayo.msbox 1.67` 界面老旧、交互混乱；本项目参考九号出行（`cn.ninebot.segway 6.10.14`）的信息层级与视觉语言，在**保留全部原有功能**的前提下重写，并补齐 6 项新能力。
+仕途——升仕的旅途。升仕摩托车 App 的重制版，包名 `com.world28.zontesapp`。原版 `com.tayo.msbox 1.67` 界面老旧、交互混乱；本项目参考九号出行（`cn.ninebot.segway 6.10.14`）的信息层级与视觉语言，在**保留全部原有功能**的前提下重写，并补齐 6 项新能力。
 
 - 目标平台：iOS 17+
 - 技术栈：SwiftUI + CoreBluetooth + MapKit + Swift Package

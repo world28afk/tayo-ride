@@ -7,7 +7,7 @@ import Foundation
 /// / H.264 over TCP）再从这里取帧。
 public enum MirrorFrameStore {
 
-    public static let appGroup = "group.com.tayo.ride"
+    public static let appGroup = "group.com.world28.zontesapp"
     private static let frameName = "mirror-latest.jpg"
     private static let stampName = "mirror-latest.stamp"
 

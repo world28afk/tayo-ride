@@ -223,8 +223,8 @@ struct InstrumentFirmwareView: View {
             FirmwareDetailView(item: item).environmentObject(env)
         } label: {
             HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "arrow.down.circle")
-                    .foregroundStyle(Theme.Palette.accent)
+                Image(systemName: item.downloadURL == nil ? "info.circle" : "arrow.down.circle")
+                    .foregroundStyle(item.downloadURL == nil ? Theme.Palette.textSecondary : Theme.Palette.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.versionName)
                         .font(Theme.Font.body)

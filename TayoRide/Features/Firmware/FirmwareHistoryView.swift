@@ -90,9 +90,9 @@ struct FirmwareHistoryView: View {
                             .lineLimit(1)
                     }
                     Spacer()
-                    Image(systemName: "arrow.down.circle")
+                    Image(systemName: item.downloadURL == nil ? "info.circle" : "arrow.down.circle")
                         .font(.system(size: 20))
-                        .foregroundStyle(Theme.Palette.accent)
+                        .foregroundStyle(item.downloadURL == nil ? Theme.Palette.textSecondary : Theme.Palette.accent)
                 }
             }
         }

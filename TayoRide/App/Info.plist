@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleDisplayName</key>
-    <string>升仕智行</string>
+    <string>仕途</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -106,7 +106,7 @@
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>CFBundleURLName</key>
-            <string>com.tayo.ride</string>
+            <string>com.world28.zontesapp</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>tayoride</string>

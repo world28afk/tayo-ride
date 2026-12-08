@@ -176,7 +176,7 @@ struct ServiceView: View {
     private var aboutCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 2) {
-                Text("升仕智行（重制版）")
+                Text("仕途（重制版）")
                     .font(Theme.Font.headline)
                     .foregroundStyle(Theme.Palette.textPrimary)
                 Text("版本 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0")")

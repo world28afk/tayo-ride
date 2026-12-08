@@ -37,6 +37,9 @@ struct FirmwareDetailView: View {
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
 
+    /// 出厂初始版本没有下载包，只能查看，不能刷写。
+    private var isFactoryOnly: Bool { item.downloadURL == nil }
+
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
@@ -78,7 +81,9 @@ struct FirmwareDetailView: View {
                         .background(Theme.Palette.accent.opacity(0.12), in: Capsule())
                         .foregroundStyle(Theme.Palette.accent)
                     Spacer()
-                    if item.type == .dashboard {
+                    if isFactoryOnly {
+                        StatusPill("出厂版本", color: Theme.Palette.textSecondary)
+                    } else if item.type == .dashboard {
                         StatusPill("BLE 刷写", color: Theme.Palette.success)
                     } else {
                         StatusPill("WiFi OTA", color: Theme.Palette.warning)
@@ -123,7 +128,16 @@ struct FirmwareDetailView: View {
 
     private var actionSection: some View {
         VStack(spacing: Theme.Spacing.sm) {
-            if let local {
+            if isFactoryOnly {
+                Card {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        SectionHeader("初始版本")
+                        Text("这是车辆出厂自带的仪表固件版本，云端没有提供下载包，因此不能刷写。车辆当前使用的就是该版本。")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                }
+            } else if let local {
                 PrimaryButton("开始刷写", systemImage: "bolt.fill") {
                     job = item.type == .dashboard ? .dashboard(local) : .wifi(local)
                 }
@@ -150,6 +164,10 @@ struct FirmwareDetailView: View {
     }
 
     private func download() async {
+        guard item.downloadURL != nil else {
+            errorText = "初始版本没有下载包，无需升级。"
+            return
+        }
         isDownloading = true
         errorText = nil
         defer { isDownloading = false }

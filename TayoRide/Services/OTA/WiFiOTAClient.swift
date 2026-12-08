@@ -52,7 +52,7 @@ public final class WiFiOTAClient: ObservableObject {
     @Published public var dryRun = true
 
     private var connection: NWConnection?
-    private let queue = DispatchQueue(label: "com.tayo.ride.ota")
+    private let queue = DispatchQueue(label: "com.world28.zontesapp.ota")
 
     /// 每帧负载大小，原 App 约 4KB。
     public var chunkSize = 4096

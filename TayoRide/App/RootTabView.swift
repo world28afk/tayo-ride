@@ -25,6 +25,11 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: env.toast)
+        .task(id: env.toast) {
+            guard let value = env.toast else { return }
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if env.toast == value { env.toast = nil }
+        }
     }
 }
 

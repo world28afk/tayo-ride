@@ -2,7 +2,11 @@ import SwiftUI
 import MapKit
 import TayoCore
 
-/// 历史轨迹：地图 + 按天分段列表。
+/// 历史轨迹：MKMapView + 折线 + 回放 + 按天列表。
+///
+/// 之前用 SwiftUI `Map` + `List` 时，上千个轨迹点会让整页反复重算、滚动掉帧。
+/// 这里把地图交给 UIKit 的 `MKMapView`（只在地点变化时重建一次折线），
+/// 列表改成 `ScrollView + LazyVStack`，滚动与回放都保持顺滑。
 struct TrackHistoryView: View {
     @EnvironmentObject private var env: AppEnvironment
 
@@ -12,12 +16,13 @@ struct TrackHistoryView: View {
     @State private var selected: DaySegment?
     @State private var isLoading = false
     @State private var errorText: String?
-    @State private var position: MapCameraPosition = .automatic
-    /// 预先降采样好的折线，避免每次 body 重新计算上千个点。
+    /// 全量折线坐标；不做降采样，保证弯道顺滑。
     @State private var routeCoords: [CLLocationCoordinate2D] = []
+    /// 每次换线递增，驱动地图重建。
+    @State private var routeRevision = 0
     /// 按天缓存，切换时间段时不重复请求。
     @State private var cache: [Int: [DaySegment]] = [:]
-    /// 轨迹回放：当前点下标与计时器。
+
     @State private var replayIndex = 0
     @State private var isReplaying = false
     @State private var replayTimer: Timer?
@@ -36,24 +41,6 @@ struct TrackHistoryView: View {
         }
     }
 
-    private var shownPoints: [CLLocationCoordinate2D] { routeCoords }
-
-    /// 轨迹点可能上千个，绘制前降采样，避免地图卡顿。
-    static func sampled(_ coords: [CLLocationCoordinate2D], limit: Int = 80) -> [CLLocationCoordinate2D] {
-        guard coords.count > limit, limit > 1 else { return coords }
-        let step = Double(coords.count - 1) / Double(limit - 1)
-        return (0..<limit).map { coords[Int((Double($0) * step).rounded())] }
-    }
-
-    /// 只在地图需要时更新折线。
-    private func updateRoute(_ points: [TrackPoint]) {
-        stopReplay()
-        let coords = points.map {
-            CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
-        }
-        routeCoords = Self.sampled(coords)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             Picker("范围", selection: $days) {
@@ -65,78 +52,36 @@ struct TrackHistoryView: View {
             .padding(Theme.Spacing.md)
             .onChange(of: days) { _, _ in Task { await load() } }
 
-            Map(position: $position) {
-                if shownPoints.count >= 2 {
-                    MapPolyline(coordinates: shownPoints)
-                        .stroke(Theme.Palette.accent, lineWidth: 4)
-                }
-                if let first = shownPoints.first {
-                    Marker("起点", coordinate: first).tint(Theme.Palette.success)
-                }
-                if let last = shownPoints.last {
-                    Marker("终点", coordinate: last).tint(Theme.Palette.danger)
-                }
-                if isReplaying, let coord = replayCoordinate {
-                    Annotation("回放", coordinate: coord) {
-                        Circle()
-                            .fill(Theme.Palette.accent)
-                            .frame(width: 16, height: 16)
-                            .overlay(Circle().stroke(.white, lineWidth: 2))
-                            .shadow(radius: 3)
-                    }
-                }
-            }
-            .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll, showsTraffic: false))
-            .frame(height: 260)
-            .overlay(alignment: .bottomTrailing) {
-                Button {
-                    toggleReplay()
-                } label: {
-                    Label(isReplaying ? "暂停回放" : "轨迹回放",
-                          systemImage: isReplaying ? "pause.fill" : "play.fill")
-                        .font(Theme.Font.caption)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Theme.Palette.accent, in: Capsule())
-                        .foregroundStyle(Theme.Palette.onAccent)
-                }
-                .buttonStyle(.plain)
-                .padding(Theme.Spacing.sm)
-                .disabled(routeCoords.count < 2)
-            }
-            .overlay {
-                if isLoading && tracks.isEmpty {
-                    ProgressView()
-                }
-                if !isLoading && shownPoints.isEmpty {
-                    Text(errorText ?? "该时间段没有轨迹")
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
-            }
+            routeMap
 
-            List {
-                if !segments.isEmpty {
-                    Section("轨迹列表") {
+            ScrollView {
+                LazyVStack(spacing: Theme.Spacing.sm) {
+                    if !segments.isEmpty {
+                        HStack {
+                            Text("轨迹列表")
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                            Spacer()
+                            Text("\(segments.count) 天")
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
+                        .padding(.horizontal, Theme.Spacing.md)
+
                         ForEach(segments) { segment in
                             Button {
-                                selected = segment
-                                updateRoute(segment.points)
-                                focus(segment)
+                                select(segment)
                             } label: {
-                                segmentRow(segment)
+                                segmentCard(segment)
                             }
                             .buttonStyle(.plain)
-                            .listRowBackground(
-                                selected?.id == segment.id ? Theme.Palette.surfaceSecondary : Theme.Palette.surface
-                            )
+                            .padding(.horizontal, Theme.Spacing.md)
                         }
                     }
                 }
+                .padding(.vertical, Theme.Spacing.sm)
+                .padding(.bottom, Theme.Spacing.xxl)
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Theme.Palette.background)
         }
         .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("历史轨迹")
@@ -145,8 +90,47 @@ struct TrackHistoryView: View {
         .onDisappear { stopReplay() }
     }
 
-    private func segmentRow(_ segment: DaySegment) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    // MARK: - 地图
+
+    private var routeMap: some View {
+        TrackRouteMap(
+            coords: routeCoords,
+            revision: routeRevision,
+            replayCoordinate: replayCoordinate
+        )
+        .frame(height: 300)
+        .overlay(alignment: .bottomTrailing) {
+            Button {
+                toggleReplay()
+            } label: {
+                Label(isReplaying ? "暂停回放" : "轨迹回放",
+                      systemImage: isReplaying ? "pause.fill" : "play.fill")
+                    .font(Theme.Font.caption)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Theme.Palette.accent, in: Capsule())
+                    .foregroundStyle(Theme.Palette.onAccent)
+            }
+            .buttonStyle(.plain)
+            .padding(Theme.Spacing.sm)
+            .disabled(routeCoords.count < 2)
+        }
+        .overlay {
+            if isLoading && segments.isEmpty {
+                ProgressView()
+            } else if !isLoading && routeCoords.isEmpty {
+                Text(errorText ?? "该时间段没有轨迹")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+    }
+
+    // MARK: - 列表
+
+    private func segmentCard(_ segment: DaySegment) -> some View {
+        let isSelected = selected?.id == segment.id
+        return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(segment.date.formatted(date: .abbreviated, time: .omitted))
                     .font(Theme.Font.headline)
@@ -159,37 +143,26 @@ struct TrackHistoryView: View {
             HStack(spacing: Theme.Spacing.sm) {
                 if let start = segment.startTime, let end = segment.endTime {
                     Text("\(start.formatted(date: .omitted, time: .shortened)) - \(end.formatted(date: .omitted, time: .shortened))")
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Palette.textSecondary)
                 }
                 Text("· \(segment.durationMinutes) 分钟")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                Text("· \(segment.points.count) 个点")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
+                Text("· \(segment.points.count) 点")
             }
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Palette.textSecondary)
         }
-        .padding(.vertical, 2)
+        .padding(Theme.Spacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            isSelected ? Theme.Palette.surfaceSecondary : Theme.Palette.surface,
+            in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                .stroke(isSelected ? Theme.Palette.accent.opacity(0.5) : .clear, lineWidth: 1)
+        )
     }
 
-    private func focus(_ segment: DaySegment) {
-        let points = Self.sampled(segment.points.map {
-            CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
-        })
-        guard !points.isEmpty else { return }
-        let lats = points.map(\.latitude)
-        let lons = points.map(\.longitude)
-        let center = CLLocationCoordinate2D(
-            latitude: (lats.min()! + lats.max()!) / 2,
-            longitude: (lons.min()! + lons.max()!) / 2
-        )
-        let span = MKCoordinateSpan(
-            latitudeDelta: max(0.008, (lats.max()! - lats.min()!) * 1.5),
-            longitudeDelta: max(0.008, (lons.max()! - lons.min()!) * 1.5)
-        )
-        position = .region(MKCoordinateRegion(center: center, span: span))
-    }
+    // MARK: - 回放
 
     private var replayCoordinate: CLLocationCoordinate2D? {
         guard replayIndex >= 0, replayIndex < routeCoords.count else { return nil }
@@ -205,23 +178,40 @@ struct TrackHistoryView: View {
         replayTimer?.invalidate()
         replayIndex = 0
         isReplaying = true
-        replayTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { _ in
+        let step = max(1, routeCoords.count / 240)
+        replayTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in
             Task { @MainActor in
                 guard isReplaying else { return }
-                if replayIndex + 1 < routeCoords.count {
-                    replayIndex += 1
+                if replayIndex + step < routeCoords.count {
+                    replayIndex += step
                 } else {
-                    stopReplay()
+                    replayIndex = routeCoords.count - 1
+                    stopReplay(keepMarker: true)
                 }
             }
         }
     }
 
-    private func stopReplay() {
+    private func stopReplay(keepMarker: Bool = false) {
         replayTimer?.invalidate()
         replayTimer = nil
         isReplaying = false
-        replayIndex = 0
+        if !keepMarker { replayIndex = 0 }
+    }
+
+    // MARK: - 数据
+
+    private func select(_ segment: DaySegment) {
+        selected = segment
+        stopReplay()
+        applyRoute(segment.points)
+    }
+
+    private func applyRoute(_ points: [TrackPoint]) {
+        routeCoords = points.map {
+            CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
+        }
+        routeRevision += 1
     }
 
     private func load() async {
@@ -237,7 +227,6 @@ struct TrackHistoryView: View {
             let loaded = try await env.api.loadTracks(pkeCode: vehicle.pkeCode, days: days)
             tracks = loaded
             let all = loaded.flatMap(\.points)
-            // 分组与里程计算放到后台，避免上千个点阻塞主线程。
             let grouped = await Task.detached(priority: .userInitiated) {
                 Self.group(all)
             }.value
@@ -251,10 +240,8 @@ struct TrackHistoryView: View {
     private func apply(_ grouped: [DaySegment]) {
         segments = grouped
         selected = grouped.first
-        updateRoute(grouped.first?.points ?? [])
-        if let first = grouped.first {
-            focus(first)
-        }
+        stopReplay()
+        applyRoute(grouped.first?.points ?? [])
     }
 
     /// 按自然日切分轨迹点，并计算每段距离。
@@ -278,6 +265,142 @@ struct TrackHistoryView: View {
                 points: list,
                 distanceKm: distance
             )
+        }
+    }
+}
+
+// MARK: - MKMapView 封装
+
+/// 只负责画一条折线 + 起终点 + 回放点。
+/// 折线只在 `revision` 变化时重建，回放时只移动一个 annotation。
+struct TrackRouteMap: UIViewRepresentable {
+    let coords: [CLLocationCoordinate2D]
+    let revision: Int
+    let replayCoordinate: CLLocationCoordinate2D?
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView(frame: .zero)
+        map.delegate = context.coordinator
+        map.isPitchEnabled = false
+        map.isRotateEnabled = false
+        map.showsCompass = false
+        map.showsScale = false
+        map.pointOfInterestFilter = .excludingAll
+        map.preferredConfiguration = MKStandardMapConfiguration(
+            elevationStyle: .flat,
+            emphasisStyle: .default
+        )
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        let coordinator = context.coordinator
+        if coordinator.revision != revision {
+            coordinator.revision = revision
+            coordinator.rebuild(map: map, coords: coords)
+        }
+        coordinator.updateReplay(map: map, coordinate: replayCoordinate)
+    }
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        var revision = -1
+        private var start: MKPointAnnotation?
+        private var end: MKPointAnnotation?
+        private var replay: MKPointAnnotation?
+
+        func rebuild(map: MKMapView, coords: [CLLocationCoordinate2D]) {
+            map.removeOverlays(map.overlays)
+            map.removeAnnotations(map.annotations)
+            start = nil
+            end = nil
+            replay = nil
+
+            guard coords.count >= 2 else {
+                if let only = coords.first {
+                    map.setRegion(
+                        MKCoordinateRegion(
+                            center: only,
+                            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+                        ),
+                        animated: false
+                    )
+                }
+                return
+            }
+
+            let line = MKPolyline(coordinates: coords, count: coords.count)
+            map.addOverlay(line)
+
+            let s = MKPointAnnotation()
+            s.coordinate = coords[0]
+            s.title = "起点"
+            let e = MKPointAnnotation()
+            e.coordinate = coords[coords.count - 1]
+            e.title = "终点"
+            start = s
+            end = e
+            map.addAnnotations([s, e])
+
+            map.setVisibleMapRect(
+                line.boundingMapRect,
+                edgePadding: UIEdgeInsets(top: 48, left: 32, bottom: 48, right: 32),
+                animated: true
+            )
+        }
+
+        func updateReplay(map: MKMapView, coordinate: CLLocationCoordinate2D?) {
+            guard let coordinate else {
+                if let replay {
+                    map.removeAnnotation(replay)
+                    self.replay = nil
+                }
+                return
+            }
+            if let replay {
+                replay.coordinate = coordinate
+            } else {
+                let marker = MKPointAnnotation()
+                marker.coordinate = coordinate
+                marker.title = "回放"
+                replay = marker
+                map.addAnnotation(marker)
+            }
+        }
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            guard let line = overlay as? MKPolyline else {
+                return MKOverlayRenderer(overlay: overlay)
+            }
+            let renderer = MKPolylineRenderer(polyline: line)
+            renderer.strokeColor = UIColor(Theme.Palette.accent)
+            renderer.lineWidth = 4
+            renderer.lineCap = .round
+            renderer.lineJoin = .round
+            return renderer
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            guard !(annotation is MKUserLocation) else { return nil }
+            let identifier = "track-pin"
+            let view = (mapView.dequeueReusableAnnotationView(withIdentifier: identifier) as? MKMarkerAnnotationView)
+                ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: identifier)
+            view.annotation = annotation
+            view.canShowCallout = false
+            view.animatesWhenAdded = false
+
+            if annotation === start {
+                view.markerTintColor = UIColor(Theme.Palette.success)
+                view.glyphImage = UIImage(systemName: "flag.fill")
+            } else if annotation === end {
+                view.markerTintColor = UIColor(Theme.Palette.danger)
+                view.glyphImage = UIImage(systemName: "flag.checkered")
+            } else {
+                view.markerTintColor = UIColor(Theme.Palette.accent)
+                view.glyphImage = UIImage(systemName: "location.fill")
+            }
+            return view
         }
     }
 }

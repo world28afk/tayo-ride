@@ -1328,7 +1328,7 @@ final class TFTProjectionSession {
     var isStreaming: Bool { state == .streaming }
 
     init(instrument: TFTInstrument, identity: TFTIdentity,
-         bundleId: String = Bundle.main.bundleIdentifier ?? "com.tayo.ride",
+         bundleId: String = Bundle.main.bundleIdentifier ?? "com.world28.zontesapp",
          appVersion: String = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0") {
         self.instrument = instrument
         self.identity = identity

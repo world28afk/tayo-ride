@@ -6,6 +6,7 @@ struct ProfileView: View {
 
     @State private var showVehiclePicker = false
     @State private var exportURL: URL?
+    @State private var isRelogging = false
 
     private var vehicle: Vehicle? { env.session.currentVehicle }
 
@@ -18,6 +19,7 @@ struct ProfileView: View {
                     dataSection
                     toolsSection
                     aboutSection
+                    reloginButton
                     signOutButton
                 }
                 .padding(.horizontal, Theme.Spacing.md)
@@ -139,7 +141,7 @@ struct ProfileView: View {
             SectionHeader("关于")
             Card {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("升仕智行（重制版）")
+                    Text("仕途（重制版）")
                         .font(Theme.Font.headline)
                         .foregroundStyle(Theme.Palette.textPrimary)
                     Text("版本 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0")")
@@ -150,6 +152,41 @@ struct ProfileView: View {
                         .foregroundStyle(Theme.Palette.textSecondary)
                         .padding(.top, 6)
                 }
+            }
+        }
+    }
+
+    /// 用上次保存的账号密码重新登录，刷新 token。
+    private var reloginButton: some View {
+        SecondaryButton(
+            isRelogging ? "正在重新登录…" : "重新登录",
+            systemImage: "arrow.triangle.2.circlepath"
+        ) {
+            relogin()
+        }
+        .disabled(isRelogging)
+        .opacity(isRelogging ? 0.6 : 1)
+    }
+
+    private func relogin() {
+        guard let credentials = env.session.credentials else {
+            env.toast = "没有保存的账号密码，请先退出后手动登录一次"
+            return
+        }
+        guard !isRelogging else { return }
+        isRelogging = true
+        Task {
+            defer { isRelogging = false }
+            do {
+                _ = try await env.api.login(
+                    account: credentials.account,
+                    password: credentials.password
+                )
+                try await env.api.loadVehicles()
+                env.syncBLECredentials()
+                env.toast = "已用上次账号重新登录"
+            } catch {
+                env.toast = error.localizedDescription
             }
         }
     }

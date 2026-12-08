@@ -32,7 +32,7 @@ struct ScreenMirrorPanel: View {
     @State private var joinedInstrument = false
     @State private var joinError: String?
 
-    private let broadcastExtensionID = "com.tayo.ride.broadcast"
+    private let broadcastExtensionID = "com.world28.zontesapp.broadcast"
 
     var body: some View {
         VStack(spacing: Theme.Spacing.lg) {
@@ -132,7 +132,7 @@ struct ScreenMirrorPanel: View {
         Card {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 SectionHeader("手机画面", subtitle: isBroadcasting ? "正在采集" : "未开始")
-                Text("点击下方按钮，在系统弹窗里选择「升仕骑行」开始直播。开始后切到任意 App，画面都会持续采集。")
+                Text("点击下方按钮，在系统弹窗里选择「仕途投屏」开始直播。开始后切到任意 App，画面都会持续采集。")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
 
@@ -245,7 +245,7 @@ struct ScreenMirrorPanel: View {
         Card {
             VStack(alignment: .leading, spacing: 6) {
                 SectionHeader("没有画面？")
-                Text("1. 确认「设置 → 控制中心」里已添加屏幕录制。\n2. 点击开始后，在系统列表里选择「升仕骑行」。\n3. 首次使用需要允许「屏幕录制」权限。")
+                Text("1. 确认「设置 → 控制中心」里已添加屏幕录制。\n2. 点击开始后，在系统列表里选择「仕途投屏」。\n3. 首次使用需要允许「屏幕录制」权限。")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
             }

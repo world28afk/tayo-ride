@@ -9,10 +9,7 @@ struct SettingsView: View {
     @State private var voiceEnabled = true
     @State private var backgroundProjection = true
     @State private var exportedCSV: String?
-    @State private var tokenInput = ""
-    @State private var tokenMessage: String?
     @AppStorage("appearance") private var appearance = "system"
-    @AppStorage("login.useMPaaS") private var useMPaaS = true
 
     var body: some View {
         Form {
@@ -27,16 +24,6 @@ struct SettingsView: View {
                 Text("外观")
             }
 
-            Section {
-                Toggle("msbox mgw 登录（209）", isOn: $useMPaaS)
-                    .onChange(of: useMPaaS) { _, value in
-                        env.api.mpaasLoginEnabled = value
-                    }
-            } header: {
-                Text("登录通道")
-            } footer: {
-                Text("优先走 msbox 的 mgw 通道（RSA+AES+MD5 sign）拿 sys=209 车辆权限；失败会自动回退到明文通道。")
-            }
             Section {
                 Toggle("语音播报", isOn: $voiceEnabled)
                     .onChange(of: voiceEnabled) { _, value in env.navigation.voiceEnabled = value }
@@ -88,23 +75,6 @@ struct SettingsView: View {
             } header: {
                 Text("诊断")
             }
-
-            Section {
-                SecureField("粘贴官方 App 的 X-Token", text: $tokenInput)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("保存令牌") { applyToken() }
-                    .disabled(tokenInput.trimmingCharacters(in: .whitespaces).isEmpty)
-                if let tokenMessage {
-                    Text(tokenMessage)
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
-            } header: {
-                Text("云端令牌")
-            } footer: {
-                Text("登录已改为 ifino/H5 网关的 sys=209 明文通道（password 字段），拿到车辆权限后这里不再需要粘贴令牌。仅当账号被风控或网关升级时，才用抓包得到的 X-Token 兜底；令牌约 15 天过期。")
-            }
         }
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
@@ -112,31 +82,6 @@ struct SettingsView: View {
             wifiDryRun = env.wifiOTA.dryRun
             voiceEnabled = env.navigation.voiceEnabled
             backgroundProjection = env.navigation.backgroundProjection
-            env.api.mpaasLoginEnabled = useMPaaS
         }
-    }
-
-    private func applyToken() {
-        let token = tokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty else { return }
-        guard TokenSeed.isValid(token) else {
-            tokenMessage = "令牌已过期，请重新抓包"
-            return
-        }
-        let claims = TokenSeed.claims(from: token)
-        let session = LoginSession(
-            accessToken: token,
-            refreshToken: nil,
-            expiresIn: nil,
-            tokenType: "Bearer",
-            userId: claims.userId,
-            userName: env.session.session?.userName,
-            channel: "209"
-        )
-        env.session.save(session)
-        env.api.restoreToken(token)
-        tokenInput = ""
-        tokenMessage = "已保存，返回首页下拉刷新"
-        Task { try? await env.api.loadVehicles() }
     }
 }

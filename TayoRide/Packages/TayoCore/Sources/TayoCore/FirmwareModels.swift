@@ -141,11 +141,53 @@ public enum FirmwareCatalog {
         groups.filter(\.hasVersions)
     }
 
-    /// 仪表相关固件（分组名包含「仪表 / LCM / 屏」）。
+    /// 仪表相关固件（分组名包含「仪表 / LCM / 屏」），只保留有可下载版本的。
     public static func dashboardGroups(_ groups: [FirmwareGroup]) -> [FirmwareGroup] {
+        instrumentGroups(groups).filter(\.hasVersions)
+    }
+
+    /// 仪表相关固件（分组名包含「仪表 / LCM / 屏」）。
+    /// 与 `dashboardGroups` 的区别：这里保留**没有可下载版本但带当前版本号**的分组，
+    /// 用来合成「初始版本 / 出厂版本」。
+    public static func instrumentGroups(_ groups: [FirmwareGroup]) -> [FirmwareGroup] {
         groups.filter { group in
             let name = group.typeName
-            return group.hasVersions && (name.contains("仪表") || name.contains("LCM") || name.contains("屏"))
+            return name.contains("仪表") || name.contains("LCM") || name.contains("屏")
+        }
+    }
+
+    /// 当前车型的仪表分组通常带 `currentVersionCode`（例如「默认出厂版本」），
+    /// 但 `firmwareVersionList` 为空——这是车辆出厂自带的初始固件，云端不提供下载包。
+    /// 这里把它合成为一条只读记录，保证「历史仪表固件」能看到初始版本。
+    public static func withFactoryInstrumentVersion(_ groups: [FirmwareGroup]) -> [FirmwareGroup] {
+        groups.map { group in
+            let name = group.typeName
+            let isInstrument = name.contains("仪表") || name.contains("LCM") || name.contains("屏")
+            guard isInstrument,
+                  group.versions.isEmpty,
+                  let current = group.currentVersion?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !current.isEmpty else {
+                return group
+            }
+            let item = FirmwareItem(
+                id: "factory-\(group.typeName)-\(current)",
+                name: "仪表出厂固件",
+                versionName: current,
+                type: .dashboard,
+                typeName: group.typeName,
+                modelCode: nil,
+                downloadURL: nil,
+                crc32: nil,
+                fileSize: nil,
+                releaseNotes: "车辆出厂自带的仪表初始版本，云端未提供下载包，无需刷写。",
+                createdAt: nil
+            )
+            return FirmwareGroup(
+                typeName: group.typeName,
+                isShow: group.isShow,
+                currentVersion: group.currentVersion,
+                versions: [item]
+            )
         }
     }
 }

@@ -11,7 +11,7 @@ enum Keychain {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: key,
-            kSecAttrService as String: "com.tayo.ride"
+            kSecAttrService as String: "com.world28.zontesapp"
         ]
         SecItemDelete(query as CFDictionary)
         var attributes = query
@@ -24,7 +24,7 @@ enum Keychain {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: key,
-            kSecAttrService as String: "com.tayo.ride",
+            kSecAttrService as String: "com.world28.zontesapp",
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
@@ -38,7 +38,7 @@ enum Keychain {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: key,
-            kSecAttrService as String: "com.tayo.ride"
+            kSecAttrService as String: "com.world28.zontesapp"
         ]
         SecItemDelete(query as CFDictionary)
     }
