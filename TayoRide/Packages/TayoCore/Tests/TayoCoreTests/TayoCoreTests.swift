@@ -283,9 +283,8 @@ final class CarSocketFrameTests: XCTestCase {
         XCTAssertTrue(frame.hasSuffix("#"))
         // enc2 / enc3 都是 32 个十六进制字符
         let parts = frame.dropLast().split(separator: ",")
-        XCTAssertEqual(parts.count, 5)
-        XCTAssertEqual(parts[3].count, 32)
-        XCTAssertEqual(parts.last?.count, 32)
+        XCTAssertEqual(parts.count, 6)
+        XCTAssertEqual(parts.suffix(2).map(\.count), [32, 32])
     }
 
     func testLoginFrameShape() throws {
