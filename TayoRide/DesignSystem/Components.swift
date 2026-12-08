@@ -289,7 +289,7 @@ public struct StatusPill: View {
             .font(Theme.Font.caption)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .liquidGlassBackground(cornerRadius: 999, tint: color.opacity(0.18))
+            .liquidGlassBackground(cornerRadius: 999, tint: UIColor(color.opacity(0.18)))
             .overlay(Capsule().strokeBorder(color.opacity(0.30), lineWidth: 0.6))
             .foregroundStyle(color)
             .clipShape(Capsule())
