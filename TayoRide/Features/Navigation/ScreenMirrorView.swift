@@ -52,12 +52,17 @@ struct ScreenMirrorPanel: View {
         .onChange(of: env.tft.isRunning) { _, running in
             joinedInstrument = running
         }
-        .sheet(isPresented: $showScanner) {
-            QRScannerView { code in
-                showScanner = false
-                qrText = code
-                handleQR(code)
-            }
+        .fullScreenCover(isPresented: $showScanner) {
+            QRScannerView(
+                title: "扫描仪表投屏二维码",
+                hint: "将仪表上的二维码放入框内",
+                onCode: { code in
+                    showScanner = false
+                    qrText = code
+                    handleQR(code)
+                },
+                onClose: { showScanner = false }
+            )
         }
     }
 

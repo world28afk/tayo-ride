@@ -65,11 +65,16 @@ struct NavigationScreen: View {
             completer.onUpdate = { completions = $0 }
             navigation.requestLocationPermission()
         }
-        .sheet(isPresented: $showScanner) {
-            QRScannerView { code in
-                showScanner = false
-                connectInstrument(code)
-            }
+        .fullScreenCover(isPresented: $showScanner) {
+            QRScannerView(
+                title: "扫描仪表投屏二维码",
+                hint: "仪表打开「手机投屏」后显示的二维码",
+                onCode: { code in
+                    showScanner = false
+                    connectInstrument(code)
+                },
+                onClose: { showScanner = false }
+            )
         }
     }
 
