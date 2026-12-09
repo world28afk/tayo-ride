@@ -34,8 +34,8 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/TayoRide.entitlements
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "0.6.4"
-        CURRENT_PROJECT_VERSION: "27"
+        MARKETING_VERSION: "0.6.5"
+        CURRENT_PROJECT_VERSION: "28"
         ENABLE_PREVIEWS: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -58,8 +58,8 @@ targets:
         PRODUCT_NAME: TayoBroadcast
         INFOPLIST_FILE: BroadcastExtension/Info.plist
         CODE_SIGN_ENTITLEMENTS: BroadcastExtension/BroadcastExtension.entitlements
-        MARKETING_VERSION: "0.6.4"
-        CURRENT_PROJECT_VERSION: "27"
+        MARKETING_VERSION: "0.6.5"
+        CURRENT_PROJECT_VERSION: "28"
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
     dependencies:

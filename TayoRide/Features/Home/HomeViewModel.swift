@@ -11,12 +11,19 @@ final class HomeViewModel: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var lastError: String?
 
+    /// 有意义的骑行段：至少两个点且里程不为 0（过滤停车后的单点心跳）。
+    private var meaningfulRides: [RideTrack] {
+        rides.filter { $0.points.count >= 2 && $0.distanceKm > 0.05 }
+    }
+
     var latestRide: RideTrack? {
-        rides.max { $0.startTime < $1.startTime }
+        let pool = meaningfulRides.isEmpty ? rides : meaningfulRides
+        return pool.max { $0.startTime < $1.startTime }
     }
 
     var todayRides: [RideTrack] {
-        rides.filter { Calendar.current.isDateInToday($0.startTime) }
+        let pool = meaningfulRides.isEmpty ? rides : meaningfulRides
+        return pool.filter { Calendar.current.isDateInToday($0.startTime) }
     }
 
     var todayDistanceKm: Double {
@@ -51,13 +58,13 @@ final class HomeViewModel: ObservableObject {
         await loadRides(api: api, pkeCode: session.currentVehicle?.pkeCode)
     }
 
-    /// 最近骑行 / 今日里程：取最近 3 天轨迹，失败不影响首页其它数据。
+    /// 最近骑行 / 今日里程：取最近 7 天轨迹，失败不影响首页其它数据。
     private func loadRides(api: APIService, pkeCode: String?) async {
         guard let pkeCode, !pkeCode.isEmpty else {
             rides = []
             return
         }
-        rides = (try? await api.loadTracks(pkeCode: pkeCode, days: 3)) ?? []
+        rides = (try? await api.loadTracks(pkeCode: pkeCode, days: 7)) ?? []
     }
 
     /// `getHomeData` 不含最高时速等字段，用 `getDataService` 补齐。

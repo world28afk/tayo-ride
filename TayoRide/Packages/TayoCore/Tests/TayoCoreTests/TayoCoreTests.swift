@@ -350,6 +350,44 @@ final class CarSocketFrameTests: XCTestCase {
     }
 }
 
+final class RideTrackSplitTests: XCTestCase {
+
+    func testBuildTracksSplitsByGap() throws {
+        let json = try XCTUnwrap(JSONObject(any: [
+            "data": [
+                ["latitude": 35.000, "longitude": 118.000, "time": "2026-12-06 10:00:00"],
+                ["latitude": 35.001, "longitude": 118.001, "time": "2026-12-06 10:10:00"],
+                ["latitude": 35.010, "longitude": 118.010, "time": "2026-12-09 10:00:00"],
+                ["latitude": 35.011, "longitude": 118.011, "time": "2026-12-09 10:10:00"]
+            ]
+        ]))
+        let rides = APIService.buildTracks(json)
+        XCTAssertEqual(rides.count, 2)
+        XCTAssertEqual(rides.map(\.points.count), [2, 2])
+        XCTAssertGreaterThan(rides.last?.distanceKm ?? 0, 0)
+        XCTAssertLessThan(rides[0].startTime, rides[1].startTime)
+    }
+
+    func testOdometerDistancePreferred() {
+        // 实测轨迹里的 oDOMileages 是 0.1 km 单位：15050 → 15150 对应约 10 km。
+        let points = [
+            TrackPoint(
+                timestamp: Date(timeIntervalSince1970: 0),
+                coordinate: Coordinate(latitude: 0, longitude: 0),
+                speedKmh: nil,
+                odometerKm: 15050
+            ),
+            TrackPoint(
+                timestamp: Date(timeIntervalSince1970: 60),
+                coordinate: Coordinate(latitude: 0, longitude: 0.1),
+                speedKmh: nil,
+                odometerKm: 15150
+            )
+        ]
+        XCTAssertEqual(APIService.rideDistance(points), 10.0, accuracy: 0.001)
+    }
+}
+
 final class PKESettingsTests: XCTestCase {
 
     func testParseReadParam() {

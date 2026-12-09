@@ -346,24 +346,67 @@ public final class APIService: ObservableObject {
 
     nonisolated static func buildTracks(_ json: JSONObject) -> [RideTrack] {
         let points = json.array("data", "list", "rows").compactMap(Self.mapTrackPoint)
-        guard points.count >= 2 else { return [] }
+        guard !points.isEmpty else { return [] }
 
         let sorted = points.sorted { $0.timestamp < $1.timestamp }
-        var distance: Double = 0
-        for i in 1..<sorted.count {
-            let a = CLLocationCoordinate2D(latitude: sorted[i - 1].coordinate.latitude,
-                                           longitude: sorted[i - 1].coordinate.longitude)
-            let b = CLLocationCoordinate2D(latitude: sorted[i].coordinate.latitude,
-                                           longitude: sorted[i].coordinate.longitude)
-            distance += Self.haversine(a, b)
+
+        // 按「停车间隔 > 15 分钟」切分成多段骑行。
+        // 之前把整个查询窗口合成一条，导致首页“最近骑行”永远停在窗口最早那天。
+        let gap: TimeInterval = 15 * 60
+        var groups: [[TrackPoint]] = []
+        var current: [TrackPoint] = []
+        for point in sorted {
+            if let last = current.last, point.timestamp.timeIntervalSince(last.timestamp) > gap {
+                groups.append(current)
+                current = [point]
+            } else {
+                current.append(point)
+            }
         }
-        return [RideTrack(
-            id: sorted.first.map { "\($0.timestamp.timeIntervalSince1970)" } ?? UUID().uuidString,
-            startTime: sorted.first?.timestamp ?? Date(),
-            endTime: sorted.last?.timestamp ?? Date(),
-            distanceKm: distance,
-            points: sorted
-        )]
+        if !current.isEmpty { groups.append(current) }
+
+        return groups.compactMap { group in
+            guard let first = group.first, let last = group.last else { return nil }
+            return RideTrack(
+                id: "\(first.timestamp.timeIntervalSince1970)",
+                startTime: first.timestamp,
+                endTime: last.timestamp,
+                distanceKm: rideDistance(group),
+                points: group
+            )
+        }
+    }
+
+    /// 单段骑行里程。
+    ///
+    /// 轨迹点的 `oDOMileages` 与 `getHomeData` 的单位不同（实测为 0.1 km），
+    /// 所以先算经纬度里程，再用它去校验「总里程差值 × 1 / 0.1 / 0.01」哪个量级对得上；
+    /// 对得上就采用总里程差值（更准），否则退回经纬度累加。
+    nonisolated static func rideDistance(_ points: [TrackPoint]) -> Double {
+        guard points.count >= 2 else { return 0 }
+
+        var haversineKm: Double = 0
+        for i in 1..<points.count {
+            let a = CLLocationCoordinate2D(latitude: points[i - 1].coordinate.latitude,
+                                           longitude: points[i - 1].coordinate.longitude)
+            let b = CLLocationCoordinate2D(latitude: points[i].coordinate.latitude,
+                                           longitude: points[i].coordinate.longitude)
+            haversineKm += Self.haversine(a, b)
+        }
+
+        if let startOdometer = points.first?.odometerKm,
+           let endOdometer = points.last?.odometerKm,
+           endOdometer > startOdometer {
+            let raw = endOdometer - startOdometer
+            let tolerance = max(0.3, haversineKm * 0.25)
+            for scale in [1.0, 0.1, 0.01] {
+                let candidate = raw * scale
+                if abs(candidate - haversineKm) <= tolerance {
+                    return candidate
+                }
+            }
+        }
+        return haversineKm
     }
 
     static func mapTrackPoint(_ json: JSONObject) -> TrackPoint? {
