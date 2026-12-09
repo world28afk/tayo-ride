@@ -107,7 +107,23 @@ public final class BLEManager: NSObject, ObservableObject {
     private var scanWatchdog: Timer?
     private var wantsScanning = false
     private var manualDisconnect = false
-    private var autoConnectHits: [UUID: Int] = [:]
+
+    /// 自动连接候选：每次广播只更新这一条，避免拿单帧 RSSI 做判断。
+    private struct AutoConnectCandidate {
+        var device: DiscoveredBike
+        var bestRSSI: Int
+        var hits: Int
+        var firstSeen: Date
+        var lastSeen: Date
+        var matched: Bool
+    }
+
+    private var autoConnectCandidates: [UUID: AutoConnectCandidate] = [:]
+    private var autoConnectSweeper: Timer?
+    private var scanStartedAt = Date()
+    /// 握手失败次数 / 失败后冷却到什么时候（避免反复连同一辆连不上的车）。
+    private var handshakeFailures: [UUID: Int] = [:]
+    private var suppressedUntil: [UUID: Date] = [:]
 
     private var pendingContinuations: [String: CheckedContinuation<BikeResponse, Error>] = [:]
 
@@ -130,30 +146,37 @@ public final class BLEManager: NSObject, ObservableObject {
             state = central.state == .unauthorized ? .unauthorized : .bluetoothOff
             return
         }
-        autoConnectHits.removeAll()
+        autoConnectCandidates.removeAll()
         devices.removeAll()
         state = .scanning
+        scanStartedAt = Date()
         central.scanForPeripherals(
             withServices: nil,
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
         )
         startScanWatchdog()
+        startAutoConnectSweeper()
     }
 
     public func stopScanning() {
         wantsScanning = false
-        scanWatchdog?.invalidate()
-        scanWatchdog = nil
+        stopScanTimers()
         central.stopScan()
         if !state.isConnected { state = .idle }
+    }
+
+    private func stopScanTimers() {
+        scanWatchdog?.invalidate()
+        scanWatchdog = nil
+        autoConnectSweeper?.invalidate()
+        autoConnectSweeper = nil
     }
 
     public func connect(_ device: DiscoveredBike) {
         guard let target = discoveredPeripherals[device.id] else { return }
         manualDisconnect = false
         wantsScanning = false
-        scanWatchdog?.invalidate()
-        scanWatchdog = nil
+        stopScanTimers()
         central.stopScan()
         state = .connecting(device.name)
         mcuid = device.mcuid
@@ -170,17 +193,36 @@ public final class BLEManager: NSObject, ObservableObject {
     }
 
     /// iOS 偶发停止上报广播：定期重启扫描，保证“车在旁边就能看到”。
+    ///
+    /// 同时负责两件事：
+    /// - 扫描超过 `scanTimeout` 还一辆车都没看到 → 状态退回「未连接」，
+    ///   但**扫描继续跑**，车一出现就能自动连（不能一直停在「搜索中」骗人）；
+    /// - 清理过期候选，避免旧广播一直参与自动连接判定。
     private func startScanWatchdog() {
         scanWatchdog?.invalidate()
-        let timer = Timer(timeInterval: 10, repeats: true) { [weak self] _ in
+        let scanTimeout: TimeInterval = 25
+        var ticks = 0
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.wantsScanning, self.central.state == .poweredOn else { return }
-                if case .scanning = self.state {
+                guard !self.state.isConnected else { return }
+                if case .connecting = self.state { return }
+                self.pruneCandidates()
+
+                ticks += 1
+                if ticks % 2 == 0 {
+                    // 每 10 秒重启一次扫描，绕开 iOS 停发广播的问题。
                     self.central.stopScan()
                     self.central.scanForPeripherals(
                         withServices: nil,
                         options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
                     )
+                }
+
+                let scanningFor = Date().timeIntervalSince(self.scanStartedAt)
+                if scanningFor >= scanTimeout, self.devices.isEmpty, self.state == .scanning {
+                    // 附近没有车：显示「未连接」，扫描仍在后台继续。
+                    self.state = .idle
                 }
             }
         }
@@ -188,10 +230,78 @@ public final class BLEManager: NSObject, ObservableObject {
         scanWatchdog = timer
     }
 
+    /// 自动连接裁决器：每秒看一次候选，挑最近的连。
+    private func startAutoConnectSweeper() {
+        autoConnectSweeper?.invalidate()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.sweepAutoConnect()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        autoConnectSweeper = timer
+    }
+
+    private func pruneCandidates() {
+        let now = Date()
+        autoConnectCandidates = autoConnectCandidates.filter {
+            now.timeIntervalSince($0.value.lastSeen) < 8
+                && now.timeIntervalSince($0.value.lastSeen) >= 0
+        }
+    }
+
+    /// 自动连接策略（只在扫描中生效）：
+    ///
+    /// 1. 精确匹配到本车（mcuid / 名称里的 PKE 码）→ 收到 2 帧就连，RSSI 门槛放的很松；
+    /// 2. 匹配不上时（固件 manufacturer data 布局不同，这里的 mcuid 是整段广播 hex，
+    ///    和车辆资料里的 mcuid 对不上）→ 在**已经过滤成 PKE / Nordic UART** 的候选里，
+    ///    选 RSSI 最强的一辆：2 帧且 ≥ -75dBm，或者扫了 4 秒以上且 ≥ -88dBm 就连。
+    ///
+    /// 之前一直停在「搜索中」，就是因为只走第 1 条 + 兜底要求 -58dBm，
+    /// 站在车边也到不了这个值。
+    private func sweepAutoConnect() {
+        guard autoConnectEnabled, wantsScanning, !state.isConnected else { return }
+        if case .connecting = state { return }
+
+        let now = Date()
+        let fresh = autoConnectCandidates.values.filter {
+            now.timeIntervalSince($0.lastSeen) < 6 && !isSuppressed($0.device.id)
+        }
+        guard let best = fresh.max(by: { $0.bestRSSI < $1.bestRSSI }) else { return }
+
+        let age = now.timeIntervalSince(best.firstSeen)
+        let shouldConnect: Bool
+        if best.matched {
+            // 已确认是本车：看到就连，RSSI 只做有效性过滤。
+            shouldConnect = true
+        } else if best.hits >= 2, best.bestRSSI >= -75 {
+            shouldConnect = true
+        } else {
+            // 兜底：扫了 4 秒还没更近的候选，就用当前最强的一辆试握手。
+            shouldConnect = age >= 4 && best.bestRSSI >= -88
+        }
+
+        if shouldConnect {
+            autoConnectCandidates.removeAll()
+            connect(best.device)
+        }
+    }
+
+    private func isSuppressed(_ id: UUID) -> Bool {
+        guard let until = suppressedUntil[id] else { return false }
+        if Date() >= until {
+            suppressedUntil.removeValue(forKey: id)
+            handshakeFailures.removeValue(forKey: id)
+            return false
+        }
+        return true
+    }
+
     private var discoveredPeripherals: [UUID: CBPeripheral] = [:]
 
     private func reset() {
         stopRSSIPolling()
+        stopScanTimers()
         peripheral = nil
         writeCharacteristic = nil
         notifyCharacteristic = nil
@@ -335,6 +445,10 @@ public final class BLEManager: NSObject, ObservableObject {
     // MARK: - 握手
 
     /// 发送握手并等待随机码；成功后 state 变为 `.ready`。
+    ///
+    /// 握手失败（不是本车 / 固件不匹配 / 超时）时主动断开并重扫，
+    /// 避免停在「已连接但发不出指令」的半死状态；同一辆车连续失败 2 次
+    /// 会被冷处理 90 秒，防止反复连错车。
     public func performHandshake() {
         guard !pkeCode.isEmpty else {
             lastError = "缺少 PKE 码，请先在 App 内选择车辆"
@@ -349,15 +463,39 @@ public final class BLEManager: NSObject, ObservableObject {
                 if let code = response.randomCode {
                     self.randomCode = code
                     self.state = .ready
+                    self.lastError = nil
+                    if let id = self.peripheral?.identifier {
+                        self.handshakeFailures.removeValue(forKey: id)
+                        self.suppressedUntil.removeValue(forKey: id)
+                    }
                     self.startRSSIPolling()
                 } else {
-                    self.state = .connected
+                    self.handleHandshakeFailure("车辆未返回随机码")
                 }
             } catch {
-                self.lastError = error.localizedDescription
-                self.state = .connected
+                self.handleHandshakeFailure(error.localizedDescription)
             }
         }
+    }
+
+    private func handleHandshakeFailure(_ reason: String) {
+        lastError = reason
+        guard let linked = peripheral else {
+            state = .connected
+            return
+        }
+        let id = linked.identifier
+        let failures = (handshakeFailures[id] ?? 0) + 1
+        if failures >= 2 {
+            suppressedUntil[id] = Date().addingTimeInterval(90)
+            handshakeFailures[id] = 0
+        } else {
+            handshakeFailures[id] = failures
+        }
+        manualDisconnect = false
+        state = .connected
+        // 断开后 didDisconnectPeripheral 会 reset + 重新扫描。
+        central.cancelPeripheralConnection(linked)
     }
 
     // MARK: - 距离（无感钥匙）
@@ -388,7 +526,13 @@ extension BLEManager: CBCentralManagerDelegate {
         Task { @MainActor in
             switch central.state {
             case .poweredOn:
-                if self.state != .ready { self.state = .idle }
+                // 不要覆盖已经建立/正在建立的状态，只把“未知”收敛成 idle。
+                switch self.state {
+                case .connected, .ready, .connecting:
+                    break
+                default:
+                    self.state = .idle
+                }
                 if self.wantsScanning, !self.state.isConnected {
                     self.startScanning()
                 }
@@ -397,7 +541,7 @@ extension BLEManager: CBCentralManagerDelegate {
             case .poweredOff:
                 self.state = .bluetoothOff
             default:
-                self.state = .idle
+                if !self.state.isConnected { self.state = .idle }
             }
         }
     }
@@ -441,34 +585,40 @@ extension BLEManager: CBCentralManagerDelegate {
             } else {
                 self.devices.append(device)
             }
-            self.considerAutoConnect(device, rssi: rssi)
+            self.noteDiscovery(device, rssi: rssi)
         }
     }
 
-    /// 靠近自动连接：同一辆目标车连续两次广播 RSSI 达标才连，避免误连。
+    /// 收到一帧广播：更新候选（累计帧数、记录最强 RSSI），随后立刻裁决一次。
     ///
-    /// 优先按 mcuid / PKE 码精确匹配；如果广播里拿不到可比的 mcuid（不同固件的
-    /// manufacturer data 布局不一样），退化为「距离足够近（≥ -58dBm）且连续 3 次」
-    /// 的唯一一辆 PKE / UART 车，保证“站在车边就能连上”。
-    private func considerAutoConnect(_ device: DiscoveredBike, rssi: Int) {
-        guard autoConnectEnabled, state == .scanning, rssi != 127 else {
-            autoConnectHits[device.id] = 0
-            return
-        }
+    /// 之前的策略只认 mcuid / PKE 码精确匹配，匹配失败时要求 ≥ -58dBm 才连，
+    /// 而固件 manufacturer data 是整段 hex（和车辆资料里的 mcuid 对不上），
+    /// 站在车边也只有 -60 ~ -75dBm，所以永远连不上、一直停在「搜索中」。
+    private func noteDiscovery(_ device: DiscoveredBike, rssi: Int) {
+        guard autoConnectEnabled, wantsScanning, !state.isConnected else { return }
+        if case .connecting = state { return }
+        guard rssi != 127, rssi > -100 else { return }
 
         let matched = isExpectedVehicle(device)
-        let minimumRSSI = matched ? autoConnectRSSIThreshold : -58
-        guard rssi >= minimumRSSI else {
-            autoConnectHits[device.id] = 0
-            return
+        if var candidate = autoConnectCandidates[device.id] {
+            candidate.device = device
+            candidate.hits += 1
+            candidate.bestRSSI = max(candidate.bestRSSI, rssi)
+            candidate.lastSeen = Date()
+            candidate.matched = candidate.matched || matched
+            autoConnectCandidates[device.id] = candidate
+        } else {
+            autoConnectCandidates[device.id] = AutoConnectCandidate(
+                device: device,
+                bestRSSI: rssi,
+                hits: 1,
+                firstSeen: Date(),
+                lastSeen: Date(),
+                matched: matched
+            )
         }
 
-        let hits = (autoConnectHits[device.id] ?? 0) + 1
-        autoConnectHits[device.id] = hits
-        if hits >= (matched ? 2 : 3) {
-            autoConnectHits.removeAll()
-            connect(device)
-        }
+        sweepAutoConnect()
     }
 
     private func isExpectedVehicle(_ device: DiscoveredBike) -> Bool {
