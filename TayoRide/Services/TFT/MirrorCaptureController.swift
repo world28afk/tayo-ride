@@ -29,10 +29,8 @@ final class MirrorCaptureController: NSObject, ObservableObject {
 
     private let writer = MirrorFrameWriter()
 
-    #if canImport(ScreenCaptureKit)
-    @available(iOS 27.0, *)
-    private var stream: SCStream?
-    #endif
+    /// 用 AnyObject 存 SCStream，避免在 iOS 16 类里给存储属性标 @available。
+    private var stream: AnyObject?
 
     var supportsSystemPicker: Bool {
         #if canImport(ScreenCaptureKit)
@@ -63,7 +61,7 @@ final class MirrorCaptureController: NSObject, ObservableObject {
 
     func stop() {
         #if canImport(ScreenCaptureKit)
-        if #available(iOS 27.0, *), let stream {
+        if #available(iOS 27.0, *), let stream = stream as? SCStream {
             self.stream = nil
             Task { try? await stream.stopCapture() }
         }
@@ -93,8 +91,6 @@ final class MirrorCaptureController: NSObject, ObservableObject {
         picker.add(self)
         var config = SCContentSharingPickerConfiguration()
         config.showsMicrophoneControl = false
-        // 手机投屏要的是整屏镜像，只允许选择显示器。
-        config.allowedPickerModes = [.singleDisplay]
         picker.defaultConfiguration = config
         picker.isActive = true
         picker.present()
@@ -103,7 +99,7 @@ final class MirrorCaptureController: NSObject, ObservableObject {
 
     @available(iOS 27.0, *)
     private func startStream(filter: SCContentFilter) {
-        let old = stream
+        let old = stream as? SCStream
         stream = nil
         if let old {
             Task { try? await old.stopCapture() }
@@ -116,10 +112,6 @@ final class MirrorCaptureController: NSObject, ObservableObject {
         let cap = max(rawWidth, rawHeight) > 1280 ? 1280 / max(rawWidth, rawHeight) : 1
         config.width = max(2, Int(rawWidth * cap) & ~1)
         config.height = max(2, Int(rawHeight * cap) & ~1)
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 15)
-        config.queueDepth = 5
-        config.pixelFormat = kCVPixelFormatType_32BGRA
-        config.showsCursor = false
         config.capturesAudio = false
 
         let newStream = SCStream(filter: filter, configuration: config, delegate: self)
