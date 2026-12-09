@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import SwiftUI
+import UIKit
 import TayoCore
 
 /// 依赖容器：全局单例式注入，便于测试时替换。
@@ -77,6 +78,18 @@ public final class AppEnvironment: ObservableObject {
         }
         ble.telemetrySchema = Self.loadTelemetrySchema()
         forwardChildChanges()
+
+        // 回到前台时自动扫一次，靠近车辆即连接。
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                self.startAutoConnectScanIfNeeded()
+            }
+        }
     }
 
     /// 冷启动：恢复登录态 → 拉车辆列表。
@@ -99,14 +112,24 @@ public final class AppEnvironment: ObservableObject {
         do {
             try await api.loadVehicles()
             syncBLECredentials()
+            startAutoConnectScanIfNeeded()
         } catch {
             toast = error.localizedDescription
         }
     }
 
+    /// 靠近自动连接：已登录且有当前车辆时，前台自动扫描，靠近即连。
+    public func startAutoConnectScanIfNeeded() {
+        guard session.currentVehicle != nil, !ble.state.isConnected else { return }
+        syncBLECredentials()
+        ble.startScanning()
+    }
+
     public func syncBLECredentials() {
         guard let vehicle = session.currentVehicle else { return }
         ble.pkeCode = vehicle.pkeCode
+        ble.expectedPkeCode = vehicle.pkeCode
+        ble.expectedMCUID = vehicle.mcuid
     }
 
     /// 准备 4G 远控通道，返回 (userCode, pkeCode, mcuid)。

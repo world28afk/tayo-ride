@@ -57,7 +57,7 @@ struct BLEDeviceListView: View {
                 }
             }
             .onAppear { env.ble.startScanning() }
-            .onDisappear { env.ble.stopScanning() }
+            .onDisappear { env.startAutoConnectScanIfNeeded() }
         }
     }
 }

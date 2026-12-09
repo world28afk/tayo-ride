@@ -85,6 +85,13 @@ public final class BLEManager: NSObject, ObservableObject {
 
     /// 当前车辆；设置后连接时会使用其 pkeCode / mcuid。
     public var pkeCode: String = ""
+    /// 当前车辆的 mcuid / PKE，用于靠近自动连接时筛选目标车。
+    public var expectedMCUID: String?
+    public var expectedPkeCode: String = ""
+    /// 靠近自动连接：扫描到目标车且 RSSI 连续两次达标就自动连。
+    public var autoConnectEnabled = true
+    public var autoConnectRSSIThreshold = -72
+
     public var telemetrySchema: TelemetrySchema = .empty
 
     private var central: CBCentralManager!
@@ -97,6 +104,11 @@ public final class BLEManager: NSObject, ObservableObject {
     private var receiveBuffer = ""
     private var rssiTimer: Timer?
 
+    private var scanWatchdog: Timer?
+    private var wantsScanning = false
+    private var manualDisconnect = false
+    private var autoConnectHits: [UUID: Int] = [:]
+
     private var pendingContinuations: [String: CheckedContinuation<BikeResponse, Error>] = [:]
 
     public override init() {
@@ -107,25 +119,36 @@ public final class BLEManager: NSObject, ObservableObject {
     // MARK: - 扫描 / 连接
 
     public func startScanning() {
+        wantsScanning = true
+        manualDisconnect = false
         guard central.state == .poweredOn else {
             state = central.state == .unauthorized ? .unauthorized : .bluetoothOff
             return
         }
+        autoConnectHits.removeAll()
         devices.removeAll()
         state = .scanning
         central.scanForPeripherals(
             withServices: nil,
-            options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
         )
+        startScanWatchdog()
     }
 
     public func stopScanning() {
+        wantsScanning = false
+        scanWatchdog?.invalidate()
+        scanWatchdog = nil
         central.stopScan()
         if !state.isConnected { state = .idle }
     }
 
     public func connect(_ device: DiscoveredBike) {
         guard let target = discoveredPeripherals[device.id] else { return }
+        manualDisconnect = false
+        wantsScanning = false
+        scanWatchdog?.invalidate()
+        scanWatchdog = nil
         central.stopScan()
         state = .connecting(device.name)
         mcuid = device.mcuid
@@ -133,10 +156,31 @@ public final class BLEManager: NSObject, ObservableObject {
     }
 
     public func disconnect() {
+        manualDisconnect = true
+        wantsScanning = false
         if let peripheral {
             central.cancelPeripheralConnection(peripheral)
         }
         reset()
+    }
+
+    /// iOS 偶发停止上报广播：定期重启扫描，保证“车在旁边就能看到”。
+    private func startScanWatchdog() {
+        scanWatchdog?.invalidate()
+        let timer = Timer(timeInterval: 10, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.wantsScanning, self.central.state == .poweredOn else { return }
+                if case .scanning = self.state {
+                    self.central.stopScan()
+                    self.central.scanForPeripherals(
+                        withServices: nil,
+                        options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
+                    )
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        scanWatchdog = timer
     }
 
     private var discoveredPeripherals: [UUID: CBPeripheral] = [:]
@@ -340,6 +384,9 @@ extension BLEManager: CBCentralManagerDelegate {
             switch central.state {
             case .poweredOn:
                 if self.state != .ready { self.state = .idle }
+                if self.wantsScanning, !self.state.isConnected {
+                    self.startScanning()
+                }
             case .unauthorized:
                 self.state = .unauthorized
             case .poweredOff:
@@ -356,17 +403,32 @@ extension BLEManager: CBCentralManagerDelegate {
         advertisementData: [String: Any],
         rssi RSSI: NSNumber
     ) {
-        let name = peripheral.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? ""
-        guard name.contains(BLEProtocol.deviceNameKeyword) else { return }
+        let advertisedName = peripheral.name
+            ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String)
+            ?? ""
+        let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
+        let hasOurService = services.contains {
+            $0.uuidString.caseInsensitiveCompare(BLEProtocol.serviceUUID) == .orderedSame
+        }
+        let nameMatches = advertisedName.range(
+            of: BLEProtocol.deviceNameKeyword,
+            options: .caseInsensitive
+        ) != nil
+        // 广播里不一定每次都带名字：只要带 Nordic UART 服务也收；
+        // 名字为空时给个占位，避免列表里出现空白行。
+        guard nameMatches || hasOurService else { return }
+        let name = advertisedName.isEmpty ? "PKE 车辆" : advertisedName
+
         let manufacturer = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
         let mcuid = manufacturer.map { BLEProtocol.mcuid(fromManufacturerData: $0) }
+        let rssi = RSSI.intValue
 
         Task { @MainActor in
             self.discoveredPeripherals[peripheral.identifier] = peripheral
             let device = DiscoveredBike(
                 id: peripheral.identifier,
                 name: name,
-                rssi: RSSI.intValue,
+                rssi: rssi,
                 mcuid: mcuid
             )
             if let index = self.devices.firstIndex(where: { $0.id == device.id }) {
@@ -374,7 +436,42 @@ extension BLEManager: CBCentralManagerDelegate {
             } else {
                 self.devices.append(device)
             }
+            self.considerAutoConnect(device, rssi: rssi)
         }
+    }
+
+    /// 靠近自动连接：同一辆目标车连续两次广播 RSSI 达标才连，避免误连。
+    private func considerAutoConnect(_ device: DiscoveredBike, rssi: Int) {
+        guard autoConnectEnabled, state == .scanning, rssi != 127, rssi >= autoConnectRSSIThreshold else {
+            autoConnectHits[device.id] = 0
+            return
+        }
+        guard isExpectedVehicle(device) else {
+            autoConnectHits[device.id] = 0
+            return
+        }
+        let hits = (autoConnectHits[device.id] ?? 0) + 1
+        autoConnectHits[device.id] = hits
+        if hits >= 2 {
+            autoConnectHits.removeAll()
+            connect(device)
+        }
+    }
+
+    private func isExpectedVehicle(_ device: DiscoveredBike) -> Bool {
+        let target = expectedMCUID?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased() ?? ""
+        if !target.isEmpty, let seen = device.mcuid?.uppercased() {
+            if seen == target || seen.contains(target) || target.contains(seen) {
+                return true
+            }
+        }
+        if !expectedPkeCode.isEmpty,
+           device.name.range(of: expectedPkeCode, options: .caseInsensitive) != nil {
+            return true
+        }
+        return false
     }
 
     public nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -395,6 +492,7 @@ extension BLEManager: CBCentralManagerDelegate {
         Task { @MainActor in
             self.lastError = error?.localizedDescription ?? "连接失败"
             self.state = .idle
+            self.scheduleReconnectScanIfNeeded()
         }
     }
 
@@ -406,6 +504,18 @@ extension BLEManager: CBCentralManagerDelegate {
         Task { @MainActor in
             self.lastError = error?.localizedDescription
             self.reset()
+            self.scheduleReconnectScanIfNeeded()
+            self.manualDisconnect = false
+        }
+    }
+
+    /// 掉线 / 连接失败后，如果开着靠近自动连接，稍等再扫。
+    private func scheduleReconnectScanIfNeeded() {
+        guard autoConnectEnabled, !manualDisconnect else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !self.state.isConnected else { return }
+            self.startScanning()
         }
     }
 }

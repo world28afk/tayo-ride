@@ -46,6 +46,11 @@ final class HomeViewModel: ObservableObject {
         }
     }
 
+    /// 只刷新轨迹（最近骑行 / 今日里程），不动首页其它数据。
+    func refreshRides(api: APIService, session: SessionStore) async {
+        await loadRides(api: api, pkeCode: session.currentVehicle?.pkeCode)
+    }
+
     /// 最近骑行 / 今日里程：取最近 3 天轨迹，失败不影响首页其它数据。
     private func loadRides(api: APIService, pkeCode: String?) async {
         guard let pkeCode, !pkeCode.isEmpty else {

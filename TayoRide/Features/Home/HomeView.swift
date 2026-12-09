@@ -8,6 +8,7 @@ import TayoCore
 /// → 定位与骑行 → 胎压 / 油耗 / 电压 → 常用功能。
 struct HomeView: View {
     @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = HomeViewModel()
 
     @State private var showConnection = false
@@ -37,7 +38,19 @@ struct HomeView: View {
             }
             .background(Theme.Palette.background.ignoresSafeArea())
             .refreshable { await model.load(api: env.api, session: env.session) }
-            .task { await model.load(api: env.api, session: env.session) }
+            .task {
+                await model.load(api: env.api, session: env.session)
+                // 最近骑行 / 今日里程：页面停留期间定时刷新，避免骑完一段还显示旧数据。
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 45_000_000_000)
+                    if Task.isCancelled { break }
+                    await model.refreshRides(api: env.api, session: env.session)
+                }
+            }
+            .onChange(of: scenePhase) { phase in
+                guard phase == .active else { return }
+                Task { await model.refreshRides(api: env.api, session: env.session) }
+            }
             .navigationBarHidden(true)
             .sheet(isPresented: $showConnection) { BLEDeviceListView().environmentObject(env) }
             .sheet(isPresented: $showAuth) { AuthorizationListView() }
@@ -271,6 +284,7 @@ struct HomeView: View {
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
             .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -463,6 +477,8 @@ struct HomeView: View {
                         .foregroundStyle(Theme.Palette.accent)
                         .frame(width: 26, height: 26)
                         .background(Theme.Palette.accent.opacity(0.10), in: Circle())
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(showsTodayRide ? "切换到最近骑行" : "切换到今日里程")
@@ -533,6 +549,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
