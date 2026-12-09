@@ -50,6 +50,10 @@ public final class AppEnvironment: ObservableObject {
         self.navigation = NavigationSession()
         self.carSocket = CarSocketService()
 
+        #if canImport(AMapNaviKit)
+        AMapBootstrap.setupIfNeeded()
+        #endif
+
         proximity.onApproach = { [weak self] in
             guard let self else { return }
             try? await self.sendControl(.unlock)

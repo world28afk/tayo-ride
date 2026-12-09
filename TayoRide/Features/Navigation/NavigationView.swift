@@ -67,6 +67,7 @@ struct NavigationScreen: View {
             navigation.onLocationUpdate = { coordinate in
                 completer.updateRegion(center: coordinate)
             }
+            navigation.vehiclePlate = env.session.currentVehicle?.plateNumber
             if let coordinate = navigation.currentCoordinate {
                 completer.updateRegion(center: coordinate)
             }
@@ -235,10 +236,16 @@ struct NavigationScreen: View {
                             .font(Theme.Font.headline)
                             .foregroundStyle(Theme.Palette.textPrimary)
                         Spacer()
+                        StatusPill(navigation.routeProvider, color: navigation.routeProvider.contains("高德") ? Theme.Palette.success : Theme.Palette.textSecondary)
                         StatusPill(
                             navigation.isBackgroundMode ? "后台运行中" : "前台",
                             color: navigation.isBackgroundMode ? Theme.Palette.success : Theme.Palette.textSecondary
                         )
+                    }
+                    if let note = navigation.routeNote {
+                        Text(note)
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Palette.warning)
                     }
                     Text("\(navigation.update.maneuver.text) · \(Int(navigation.update.distanceToManeuver)) 米后")
                         .font(Theme.Font.body)

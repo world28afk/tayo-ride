@@ -29,6 +29,11 @@ __pycache__/
 .build/
 .swiftpm/
 
+# CocoaPods（高德 SDK 由 CI / 本地 pod install 生成）
+TayoRide/Pods/
+TayoRide/Podfile.lock
+TayoRide/TayoRide.xcworkspace/
+
 # macOS
 .DS_Store
 

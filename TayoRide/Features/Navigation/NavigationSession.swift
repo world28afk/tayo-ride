@@ -31,6 +31,8 @@ public final class NavigationSession: NSObject, ObservableObject {
     @Published public private(set) var update = NavigationUpdate()
     @Published public private(set) var destinationName = ""
     @Published public private(set) var routeDistance: Double = 0
+    @Published public private(set) var routeProvider = "系统地图"
+    @Published public private(set) var routeNote: String?
     @Published public private(set) var previewFrame: CGImage?
     @Published public private(set) var errorText: String?
     @Published public private(set) var isBackgroundMode = false
@@ -49,6 +51,8 @@ public final class NavigationSession: NSObject, ObservableObject {
     public var voiceEnabled = true
     /// 是否在后台持续渲染（息屏导航）。
     public var backgroundProjection = true
+    /// 当前车辆车牌，供高德摩托车算路使用。
+    public var vehiclePlate: String?
 
     private let locationManager = CLLocationManager()
     private let keepAlive = BackgroundKeepAlive()
@@ -100,22 +104,71 @@ public final class NavigationSession: NSObject, ObservableObject {
         }
 
         destinationName = destination.name ?? "目的地"
+        let destinationCoordinate = destination.placemark.coordinate
+        let origin = locationManager.location?.coordinate
 
-        let request = MKDirections.Request()
-        request.source = MKMapItem.forCurrentLocation()
-        request.destination = destination
-        request.transportType = .automobile
-        request.requestsAlternateRoutes = false
+        var coordinates: [CLLocationCoordinate2D] = []
+        var distanceMeters: Double = 0
+        var durationMinutes = 1
+        var stepEnds: [CLLocationCoordinate2D] = []
+        var instructions: [String] = []
+        var maneuvers: [Maneuver] = []
+        var provider = "系统地图"
+        var note: String?
 
-        let response = try await MKDirections(request: request).calculate()
-        guard let route = response.routes.first else { throw SessionError.routeNotFound }
+        #if canImport(AMapNaviKit)
+        if let origin {
+            let (amapRoute, amapError) = await calculateAMapRoute(from: origin, to: destinationCoordinate)
+            if let amapRoute {
+                coordinates = amapRoute.coordinates
+                distanceMeters = amapRoute.distanceMeters
+                durationMinutes = max(1, Int(amapRoute.durationSeconds / 60))
+                stepEnds = amapRoute.steps.map(\.coordinate)
+                instructions = amapRoute.steps.map(\.instruction)
+                maneuvers = instructions.map(Maneuver.parse)
+                provider = "高德摩托车"
+            } else if let amapError {
+                note = "高德摩托车路线不可用：\(amapError)"
+            }
+        }
+        #endif
 
-        self.route = route
-        routeDistance = route.distance
-        routeCoordinates = route.polyline.coordinates
-        destinationCoordinate = destination.placemark.coordinate
-        currentCoordinate = locationManager.location?.coordinate
-        prepareSteps(route)
+        if coordinates.count < 2 {
+            let request = MKDirections.Request()
+            request.source = MKMapItem.forCurrentLocation()
+            request.destination = destination
+            request.transportType = .automobile
+            request.requestsAlternateRoutes = false
+
+            let response = try await MKDirections(request: request).calculate()
+            guard let mkRoute = response.routes.first else { throw SessionError.routeNotFound }
+
+            coordinates = mkRoute.polyline.coordinates
+            distanceMeters = mkRoute.distance
+            durationMinutes = max(1, Int(mkRoute.expectedTravelTime / 60))
+            self.route = mkRoute
+            prepareSteps(mkRoute)
+            stepEnds = routeStepEnds
+            instructions = stepInstructions
+            maneuvers = stepManeuvers
+            provider = "系统地图"
+        }
+
+        if instructions.isEmpty {
+            instructions = ["沿路线行驶"]
+            maneuvers = [.straight]
+            if let last = coordinates.last { stepEnds = [last] }
+        }
+
+        routeCoordinates = coordinates
+        routeDistance = distanceMeters
+        routeStepEnds = stepEnds
+        stepInstructions = instructions
+        stepManeuvers = maneuvers
+        routeProvider = provider
+        routeNote = note
+        self.destinationCoordinate = destinationCoordinate
+        currentCoordinate = origin
         currentStepIndex = 0
         spokenThresholds = []
         isActive = true
@@ -123,10 +176,10 @@ public final class NavigationSession: NSObject, ObservableObject {
 
         update = NavigationUpdate(
             maneuver: stepManeuvers.first ?? .depart,
-            distanceToManeuver: routeStepEnds.first.map { distance(from: locationManager.location?.coordinate, to: $0) } ?? route.distance,
+            distanceToManeuver: routeStepEnds.first.map { distance(from: origin, to: $0) } ?? distanceMeters,
             roadName: stepInstructions.first ?? "",
-            remainingDistance: route.distance,
-            remainingMinutes: Int(route.expectedTravelTime / 60),
+            remainingDistance: distanceMeters,
+            remainingMinutes: durationMinutes,
             speedKmh: nil
         )
 
@@ -146,8 +199,32 @@ public final class NavigationSession: NSObject, ObservableObject {
         }
 
         try await transport?.start()
-        speak("开始导航，全程 \(formattedDistance(route.distance))")
+        speak("开始导航，全程 \(formattedDistance(distanceMeters))")
     }
+
+    #if canImport(AMapNaviKit)
+    /// 高德摩托车算路；失败时返回 nil + 原因，让上层回退系统地图。
+    private func calculateAMapRoute(
+        from: CLLocationCoordinate2D,
+        to: CLLocationCoordinate2D
+    ) async -> (AMapMotorcycleRoute?, String?) {
+        await withCheckedContinuation { continuation in
+            AMapMotorcycleRouter.shared.route(
+                from: from,
+                to: to,
+                plate: vehiclePlate
+            ) { result in
+                switch result {
+                case .success(let route):
+                    continuation.resume(returning: (route, nil))
+                case .failure(let error):
+                    continuation.resume(returning: (nil, error.localizedDescription))
+                }
+            }
+        }
+    }
+    #endif
+
 
     public func stop() {
         isActive = false
