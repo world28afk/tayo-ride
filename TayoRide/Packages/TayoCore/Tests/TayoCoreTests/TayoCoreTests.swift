@@ -361,7 +361,7 @@ final class RideTrackSplitTests: XCTestCase {
                 ["latitude": 35.011, "longitude": 118.011, "time": "2026-12-09 10:10:00"]
             ]
         ]))
-        let rides = APIService.buildTracks(json)
+        let rides = RideTrackBuilder.buildTracks(json)
         XCTAssertEqual(rides.count, 2)
         XCTAssertEqual(rides.map(\.points.count), [2, 2])
         XCTAssertGreaterThan(rides.last?.distanceKm ?? 0, 0)
@@ -384,7 +384,7 @@ final class RideTrackSplitTests: XCTestCase {
                 odometerKm: 15150
             )
         ]
-        XCTAssertEqual(APIService.rideDistance(points), 10.0, accuracy: 0.001)
+        XCTAssertEqual(RideTrackBuilder.rideDistance(points), 10.0, accuracy: 0.001)
     }
 }
 
