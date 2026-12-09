@@ -96,8 +96,7 @@ gh run download --repo world28afk/tayo-ride -n TayoRide-build -D dist
 cd TayoRide
 brew install xcodegen
 xcodegen generate
-pod install
-open TayoRide.xcworkspace
+open TayoRide.xcodeproj
 ```
 
 需要 **Xcode 15+**。部署目标 iOS 16。
