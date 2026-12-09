@@ -111,7 +111,7 @@ struct ServiceStoresView: View {
                     Map(coordinateRegion: .constant(region), annotationItems: mapPoints) { point in
                         MapMarker(
                             coordinate: point.coordinate,
-                            tint: point.isCurrent ? UIColor(Theme.Palette.accent) : nil
+                            tint: point.isCurrent ? Theme.Palette.accent : nil
                         )
                     }
                 }

@@ -411,7 +411,7 @@ struct HomeView: View {
                     interactionModes: [],
                     annotationItems: [MiniMapPoint(coordinate: coordinate)]
                 ) { point in
-                    MapMarker(coordinate: point.coordinate, tint: UIColor(Theme.Palette.accent))
+                    MapMarker(coordinate: point.coordinate, tint: Theme.Palette.accent)
                 }
                 .allowsHitTesting(false)
             }

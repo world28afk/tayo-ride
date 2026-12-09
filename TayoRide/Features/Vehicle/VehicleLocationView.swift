@@ -200,7 +200,7 @@ private struct VehicleMap16: View {
 
     var body: some View {
         Map(coordinateRegion: $region, annotationItems: points) { point in
-            MapMarker(coordinate: point.coordinate, tint: UIColor(Theme.Palette.accent))
+            MapMarker(coordinate: point.coordinate, tint: Theme.Palette.accent)
         }
         .onAppear { focus(coordinate) }
         .onChange(of: coordinate) { value in focus(value) }
