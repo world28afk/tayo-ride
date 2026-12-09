@@ -24,6 +24,11 @@ struct RideView: View {
                         navigationCard
                     }
                     .buttonStyle(.plain)
+
+                    NavigationLink { CustomDashboardView().environmentObject(env) } label: {
+                        dashboardCard
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.xxl)
@@ -71,7 +76,7 @@ struct RideView: View {
                     Text("历史轨迹")
                         .font(Theme.Font.headline)
                         .foregroundStyle(Theme.Palette.textPrimary)
-                    Text("按天回放骑行路线")
+                    Text("按次回放每一次骑行")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
                 }
@@ -117,21 +122,43 @@ struct RideView: View {
                 )
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("开始导航")
+                    Text("投屏")
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .foregroundStyle(Theme.Palette.background)
-                    Text("息屏也能在仪表上看路线")
+                    Text("CarPlay 投屏 + 手机投屏")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.background.opacity(0.7))
                 }
                 Spacer()
-                Image(systemName: "location.north.circle.fill")
-                    .font(.system(size: 38))
+                Image(systemName: "car.side.fill")
+                    .font(.system(size: 34))
                     .foregroundStyle(Theme.Palette.accent)
             }
             .padding(Theme.Spacing.lg)
         }
         .frame(height: 110)
+    }
+
+    private var dashboardCard: some View {
+        Card {
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: "speedometer")
+                    .font(.system(size: 24))
+                    .foregroundStyle(Theme.Palette.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("自定义仪表")
+                        .font(Theme.Font.headline)
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                    Text("表盘主题 · 相册背景 · 沉浸预览")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
     }
 
     private func number(_ value: Double?) -> String {

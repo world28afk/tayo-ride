@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import WidgetKit
 import TayoCore
 
 @MainActor
@@ -47,6 +48,7 @@ final class HomeViewModel: ObservableObject {
             merged.telemetry = Self.merge(snapshot.telemetry, detail)
             self.snapshot = merged
             self.menu = flags
+            saveWidgetSnapshot(vehicle: session.currentVehicle, telemetry: merged.telemetry)
             await loadRides(api: api, pkeCode: session.currentVehicle?.pkeCode)
         } catch {
             lastError = error.localizedDescription
@@ -65,6 +67,20 @@ final class HomeViewModel: ObservableObject {
             return
         }
         rides = (try? await api.loadTracks(pkeCode: pkeCode, days: 7)) ?? []
+    }
+
+    /// 把首页车况同步给桌面/锁屏小组件。
+    private func saveWidgetSnapshot(vehicle: Vehicle?, telemetry: VehicleTelemetry) {
+        let snapshot = WidgetSnapshot(
+            vehicleName: vehicle?.displayName ?? "我的摩托车",
+            isLocked: telemetry.isLocked,
+            rangeKm: telemetry.rangeKm,
+            fuelPercent: telemetry.fuelPercent,
+            voltage: telemetry.voltage,
+            odometer: telemetry.odometer
+        )
+        WidgetSharedStore.save(snapshot)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// `getHomeData` 不含最高时速等字段，用 `getDataService` 补齐。

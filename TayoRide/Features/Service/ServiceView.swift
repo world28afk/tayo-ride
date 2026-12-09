@@ -145,7 +145,7 @@ struct ServiceView: View {
         VStack(spacing: Theme.Spacing.sm) {
             SectionHeader("骑行")
             NavigationLink { TrackHistoryView().environmentObject(env) } label: {
-                row("历史轨迹", "按天回放骑行路线", "map.fill")
+                row("历史轨迹", "按次回放骑行轨迹", "map.fill")
             }
             .buttonStyle(.plain)
 

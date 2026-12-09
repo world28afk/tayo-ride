@@ -71,11 +71,24 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_tayo-ota._tcp</string>
+		<string>_EasyConn._tcp</string>
+		<string>_easyconn._tcp</string>
+		<string>_CarControl._tcp</string>
+		<string>_carplay-ctrl._tcp</string>
+		<string>_airplay._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>用于扫描仪表二维码，读取仪表机型与固件信息。</string>
+	<string>用于扫描仪表二维码，读取仪表机型、固件与投屏连接信息。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>用于从相册选择仪表投屏二维码或自定义仪表背景。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>CarPlay 投屏时传输语音与 Siri 请求。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>CarPlay 投屏时识别语音指令。</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>用于把手机画面通过系统内容共享投到仪表。</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>连接车辆热点以下载与刷写 ECU/PKE 固件。</string>
+	<string>连接仪表热点，建立 CarPlay 与手机投屏通道，并下载与刷写 ECU/PKE 固件。</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>息屏导航时需要在后台持续获取位置，以便在仪表上继续显示路线指引。</string>
 	<key>NSLocationAlwaysUsageDescription</key>
@@ -85,10 +98,12 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>
+		<string>bluetooth-peripheral</string>
 		<string>audio</string>
 		<string>location</string>
 		<string>fetch</string>
 		<string>processing</string>
+		<string>screen-capture</string>
 	</array>
 	<key>UIAppFonts</key>
 	<array>
@@ -107,6 +122,8 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>UIUserInterfaceStyle</key>
 	<string>Automatic</string>

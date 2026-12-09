@@ -3,6 +3,7 @@ import TayoCore
 
 struct ProfileView: View {
     @EnvironmentObject private var env: AppEnvironment
+    @ObservedObject private var dashboardStyle = DashboardStyleStore.shared
 
     @State private var showVehiclePicker = false
     @State private var exportURL: URL?
@@ -103,6 +104,14 @@ struct ProfileView: View {
                     .environmentObject(env)
             } label: {
                 row("蓝牙钥匙", value: env.proximity.settings.enabled ? "已开启" : "未开启", systemImage: "key.fill")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                CustomDashboardView()
+                    .environmentObject(env)
+            } label: {
+                row("自定义仪表", value: dashboardStyle.theme.title, systemImage: "speedometer")
             }
             .buttonStyle(.plain)
 

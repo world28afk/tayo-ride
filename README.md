@@ -2,12 +2,12 @@
 
 仕途——升仕的旅途。升仕摩托车 App 的重制版，包名 `com.world28.zontesapp`。
 
-原版 `com.tayo.msbox 1.67` 界面老旧、交互混乱；本项目参考九号出行（`cn.ninebot.segway 6.10.14`）的信息层级与视觉语言，在保留全部原有功能的前提下重写，并补齐油耗、固件、投屏导航、无感钥匙等能力。
+原版 `com.tayo.msbox 1.67` 界面老旧、交互混乱；本项目参考九号出行（`cn.ninebot.segway 6.10.14`）的信息层级与视觉语言，在保留全部原有功能的前提下重写，并补齐油耗、固件、CarPlay 投屏、手机投屏、自定义仪表、无感钥匙等能力。
 
 - 目标平台：iOS 16+（兼容 iOS 17 新 Map / 触感 API，低版本自动回落）
 - 技术栈：SwiftUI + CoreBluetooth + MapKit + Swift Package
 - 视觉：九号式浅色留白、红色主强调、品牌字背板车辆 Hero、轻量卡片
-- 状态：0.4.1，云端接口 / BLE / 固件 / 轨迹 / 4G 远控（上锁、解锁、寻车、刷新）全部打通
+- 状态：0.6.13，云端接口 / BLE / 固件 / 轨迹 / 4G 远控（上锁、解锁、寻车、刷新）/ CarPlay 投屏 / 手机投屏 / 自定义仪表全部打通
 
 ---
 
@@ -55,7 +55,7 @@
 - AppIcon 使用 `refer/图标.png` 生成的 1024×1024 单尺寸图标。
 - Toast 2.5 秒自动消失；我的页新增「重新登录」。
 - 设置页删除「云端令牌」「登录通道」。
-- 历史轨迹改为 `MKMapView` 全量折线 + 回放 annotation + `LazyVStack`。
+- 历史轨迹按「次」展示：一条 `RideTrack` 一次骑行，`MKMapView` 全量折线 + 回放 annotation + `LazyVStack`。
 - 骑行数据只读官方 `getHomeData` / `getDataService`，不再本地推算。
 - 投屏页 / 小组件页居中重排；服务页删除关于模块；我的页关于标题「仕途」。
 - 导航不再默认 Apple 地图：枚举已安装高德/百度/腾讯/Google/Waze/Apple，用户选择后打开。
@@ -63,7 +63,7 @@
 
 ---
 
-## 3. 六项新增功能
+## 3. 新增功能
 
 | # | 需求 | 实现 | 入口 |
 | --- | --- | --- | --- |
@@ -72,9 +72,12 @@
 | 3 | 官方固件升级（仪表/ECU/PKE） | `FirmwareCenterView` + `WiFiOTAClient` | 固件中心 |
 | 4 | 当前车型历史仪表固件下载 | `FirmwareHistoryView(.dashboardOnly)` | 固件中心 → 仪表历史固件 |
 | 5 | 当前车型全部历史固件下载 | `FirmwareHistoryView(.all)` | 固件中心 → 全部历史固件 |
-| 6 | 息屏可用的投屏导航 | `NavigationSession` + 自绘帧 + 后台保活 | 骑行 → 息屏投屏导航 |
+| 6 | CarPlay 投屏 | `ZontesProjectionKit.framework` + `CarPlayProjection` | 骑行 → 投屏 → CarPlay 投屏 |
+| 7 | 手机投屏（EasyConn） | `TFTClient` + `TFTProjectionController` + ReplayKit | 骑行 → 投屏 → 手机投屏 |
+| 8 | 自定义仪表 | `DashboardStyleStore` + `CustomDashboardView` | 骑行 / 我的 → 自定义仪表 |
 
-第 6 项不截屏：用 CoreGraphics 画导航 HUD，再用静音音频 + 后台定位保持运行。详见 [docs/06](docs/06-投屏与息屏导航.md)。
+旧的「自绘 HUD 投屏导航」已删除。CarPlay 投屏复用仪表原生 CarPlay 通道，
+手机投屏走 EasyConn（H.264）；逆向与修复细节见 [docs/13](docs/13-投屏逆向与CarPlay集成.md)。
 
 ---
 
@@ -168,13 +171,17 @@ mark   *ULoc, 上锁 / *UClear, 解锁 / *UF, 寻车 / *RE, 刷新
 | 轨迹历史 + 回放 | ✅ |
 | 骑行数据（官方接口） | ✅ |
 | 导航 App 选择 | ✅ |
-| 小组件 / Apple Watch | 🟡 应用内预览 |
+| iOS 小组件（桌面/锁屏） | ✅ 真实 WidgetKit target |
+| Apple Watch | 🟡 应用内预览 |
 | 固件中心 / 历史固件 / 下载校验 | ✅ |
 | 仪表初始版本 | ✅ 只读展示 |
 | 仪表 BLE 刷写 | ✅ 代码完成，待实车验证 |
 | ECU/PKE WiFi OTA | 🟡 默认演练模式 |
-| 息屏导航 | ✅ |
-| 投屏到实车仪表 | 🟡 预留适配点 |
+| 历史轨迹按次 | ✅ |
+| CarPlay 投屏 | ✅ 真机组件（内嵌 `ZontesProjectionKit`） |
+| 手机投屏（EasyConn） | ✅ 修复 RSA 验签；iOS 27 走 ScreenCaptureKit，旧系统走 ReplayKit |
+| 桌面 / 锁屏小组件 | ✅ WidgetKit target |
+| 自定义仪表 | ✅ 主题 / 相册背景 / 沉浸预览 |
 | 4G 指令 | ✅ 上锁 / 解锁 / 寻车 / 刷新，真车实测 |
 
 完整缺口见 [docs/09](docs/09-维护记录与路线图.md)。

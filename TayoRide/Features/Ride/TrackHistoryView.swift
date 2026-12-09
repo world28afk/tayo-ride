@@ -2,44 +2,28 @@ import SwiftUI
 import MapKit
 import TayoCore
 
-/// 历史轨迹：MKMapView + 折线 + 回放 + 按天列表。
+/// 历史轨迹：按「次」列出每一次骑行，而不是把一天的点揉成一条轨迹。
 ///
-/// 之前用 SwiftUI `Map` + `List` 时，上千个轨迹点会让整页反复重算、滚动掉帧。
-/// 这里把地图交给 UIKit 的 `MKMapView`（只在地点变化时重建一次折线），
-/// 列表改成 `ScrollView + LazyVStack`，滚动与回放都保持顺滑。
+/// `loadTracks` 返回的 `RideTrack` 已经按停车间隔切好段（见 `RideTrackBuilder`），
+/// 这里直接消费这些段，不再按自然日二次分组。
 struct TrackHistoryView: View {
     @EnvironmentObject private var env: AppEnvironment
 
     @State private var days = 1
-    @State private var tracks: [RideTrack] = []
-    @State private var segments: [DaySegment] = []
-    @State private var selected: DaySegment?
+    @State private var rides: [RideTrack] = []
+    @State private var selected: RideTrack?
     @State private var isLoading = false
     @State private var errorText: String?
     /// 全量折线坐标；不做降采样，保证弯道顺滑。
     @State private var routeCoords: [CLLocationCoordinate2D] = []
     /// 每次换线递增，驱动地图重建。
     @State private var routeRevision = 0
-    /// 按天缓存，切换时间段时不重复请求。
-    @State private var cache: [Int: [DaySegment]] = [:]
+    /// 按时间段缓存，切换时不重复请求。
+    @State private var cache: [Int: [RideTrack]] = [:]
 
     @State private var replayIndex = 0
     @State private var isReplaying = false
     @State private var replayTimer: Timer?
-
-    struct DaySegment: Identifiable, Equatable, Sendable {
-        let id: String
-        let date: Date
-        let points: [TrackPoint]
-        let distanceKm: Double
-
-        var startTime: Date? { points.first?.timestamp }
-        var endTime: Date? { points.last?.timestamp }
-        var durationMinutes: Int {
-            guard let s = startTime, let e = endTime else { return 0 }
-            return max(0, Int(e.timeIntervalSince(s) / 60))
-        }
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -56,23 +40,23 @@ struct TrackHistoryView: View {
 
             ScrollView {
                 LazyVStack(spacing: Theme.Spacing.sm) {
-                    if !segments.isEmpty {
+                    if !rides.isEmpty {
                         HStack {
-                            Text("轨迹列表")
+                            Text("骑行记录")
                                 .font(Theme.Font.caption)
                                 .foregroundStyle(Theme.Palette.textSecondary)
                             Spacer()
-                            Text("\(segments.count) 天")
+                            Text("\(rides.count) 次")
                                 .font(Theme.Font.caption)
                                 .foregroundStyle(Theme.Palette.textSecondary)
                         }
                         .padding(.horizontal, Theme.Spacing.md)
 
-                        ForEach(segments) { segment in
+                        ForEach(Array(rides.enumerated()), id: \.element.id) { index, ride in
                             Button {
-                                select(segment)
+                                select(ride)
                             } label: {
-                                segmentCard(segment)
+                                rideCard(ride, index: index)
                             }
                             .buttonStyle(.plain)
                             .padding(.horizontal, Theme.Spacing.md)
@@ -81,6 +65,10 @@ struct TrackHistoryView: View {
                 }
                 .padding(.vertical, Theme.Spacing.sm)
                 .padding(.bottom, Theme.Spacing.xxl)
+            }
+            .refreshable {
+                cache[days] = nil
+                await load()
             }
         }
         .background(Theme.Palette.background.ignoresSafeArea())
@@ -116,7 +104,7 @@ struct TrackHistoryView: View {
             .disabled(routeCoords.count < 2)
         }
         .overlay {
-            if isLoading && segments.isEmpty {
+            if isLoading && rides.isEmpty {
                 ProgressView()
             } else if !isLoading && routeCoords.isEmpty {
                 Text(errorText ?? "该时间段没有轨迹")
@@ -128,24 +116,26 @@ struct TrackHistoryView: View {
 
     // MARK: - 列表
 
-    private func segmentCard(_ segment: DaySegment) -> some View {
-        let isSelected = selected?.id == segment.id
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(segment.date.formatted(date: .abbreviated, time: .omitted))
+    private func rideCard(_ ride: RideTrack, index: Int) -> some View {
+        let isSelected = selected?.id == ride.id
+        let duration = max(0, Int(ride.endTime.timeIntervalSince(ride.startTime) / 60))
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(ride.startTime.formatted(date: .abbreviated, time: .shortened))
                     .font(Theme.Font.headline)
                     .foregroundStyle(Theme.Palette.textPrimary)
+                Text("第 \(rides.count - index) 次")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
                 Spacer()
-                Text(String(format: "%.1f km", segment.distanceKm))
+                Text(String(format: "%.1f km", ride.distanceKm))
                     .font(Theme.Font.headline)
                     .foregroundStyle(Theme.Palette.accent)
             }
             HStack(spacing: Theme.Spacing.sm) {
-                if let start = segment.startTime, let end = segment.endTime {
-                    Text("\(start.formatted(date: .omitted, time: .shortened)) - \(end.formatted(date: .omitted, time: .shortened))")
-                }
-                Text("· \(segment.durationMinutes) 分钟")
-                Text("· \(segment.points.count) 点")
+                Text("\(ride.startTime.formatted(date: .omitted, time: .shortened)) - \(ride.endTime.formatted(date: .omitted, time: .shortened))")
+                Text("· \(duration) 分钟")
+                Text("· \(ride.points.count) 点")
             }
             .font(Theme.Font.caption)
             .foregroundStyle(Theme.Palette.textSecondary)
@@ -201,10 +191,10 @@ struct TrackHistoryView: View {
 
     // MARK: - 数据
 
-    private func select(_ segment: DaySegment) {
-        selected = segment
+    private func select(_ ride: RideTrack) {
+        selected = ride
         stopReplay()
-        applyRoute(segment.points)
+        applyRoute(ride.points)
     }
 
     private func applyRoute(_ points: [TrackPoint]) {
@@ -225,47 +215,22 @@ struct TrackHistoryView: View {
         defer { isLoading = false }
         do {
             let loaded = try await env.api.loadTracks(pkeCode: vehicle.pkeCode, days: days)
-            tracks = loaded
-            let all = loaded.flatMap(\.points)
-            let grouped = await Task.detached(priority: .userInitiated) {
-                Self.group(all)
-            }.value
-            cache[days] = grouped
-            apply(grouped)
+            // 是一次骑行，就必须至少有两个点和一点位移；过滤停车后的单点心跳。
+            let meaningful = loaded
+                .filter { $0.points.count >= 2 && $0.distanceKm > 0 }
+                .sorted { $0.startTime > $1.startTime }
+            cache[days] = meaningful
+            apply(meaningful)
         } catch {
             errorText = error.localizedDescription
         }
     }
 
-    private func apply(_ grouped: [DaySegment]) {
-        segments = grouped
-        selected = grouped.first
+    private func apply(_ list: [RideTrack]) {
+        rides = list
+        selected = list.first
         stopReplay()
-        applyRoute(grouped.first?.points ?? [])
-    }
-
-    /// 按自然日切分轨迹点，并计算每段距离。
-    static func group(_ points: [TrackPoint]) -> [DaySegment] {
-        let calendar = Calendar.current
-        let grouped = Dictionary(grouping: points) { calendar.startOfDay(for: $0.timestamp) }
-        return grouped.keys.sorted(by: >).compactMap { day in
-            guard let list = grouped[day]?.sorted(by: { $0.timestamp < $1.timestamp }), !list.isEmpty else {
-                return nil
-            }
-            var distance: Double = 0
-            for i in 1..<list.count {
-                distance += APIService.haversine(
-                    CLLocationCoordinate2D(latitude: list[i - 1].coordinate.latitude, longitude: list[i - 1].coordinate.longitude),
-                    CLLocationCoordinate2D(latitude: list[i].coordinate.latitude, longitude: list[i].coordinate.longitude)
-                )
-            }
-            return DaySegment(
-                id: "\(day.timeIntervalSince1970)",
-                date: day,
-                points: list,
-                distanceKm: distance
-            )
-        }
+        applyRoute(list.first?.points ?? [])
     }
 }
 

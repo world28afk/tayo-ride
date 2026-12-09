@@ -631,7 +631,7 @@ static String dec(byte[] b, int off, int len, int seed, int k) {
 | 屏幕采集 | `MediaProjection` | **必须** ReplayKit Broadcast Upload Extension（普通 App 不能全屏采集） |
 | 编码 | MediaCodec Surface | VideoToolbox（`VTCompressionSession`，Baseline，5s GOP） |
 | 码流 | 已是 Annex-B | VideoToolbox 输出 AVCC → 需转 Annex-B（`TFTClient.swift` 的 `H264AnnexB`） |
-| 签名 | `NONEwithRSA`（PKCS#1 v1.5，无摘要） | Security 无“无摘要签名”高层 API：手工构造 `EM = 00 01 FF..FF 00 M`，再用 `SecKeyCreateSignature(.rsaSignatureRaw, EM)`；或 OpenSSL `RSA_private_encrypt(..., RSA_PKCS1_PADDING)` |
+| 签名 | `NONEwithRSA`（PKCS#1 v1.5，无摘要） | `SecKeyCreateSignature(key, .rsaSignatureRaw, HUID原始字节)`。**不要手工拼 `EM`**：`.rsaSignatureRaw` 自己会做 PKCS#1 v1.5 填充，手工再填一次会二次填充，签名长度对但内容全错。 |
 | 公钥编码 | X.509 SPKI Base64 | `SecKeyCopyExternalRepresentation` 给的是 PKCS#1 `RSAPublicKey`，**必须手工包 SPKI** 再 Base64 |
 | 密钥规格 | RSA-1024 | `SecKeyCreateRandomKey(sizeInBits: 1024)`；若系统拒绝则用 OpenSSL 生成后导入 |
 
@@ -656,10 +656,14 @@ static String dec(byte[] b, int off, int len, int seed, int k) {
 
 `NONEwithRSA` 等价于“对 PKCS#1 v1.5 block type 1 的编码块做原始私钥运算”。iOS 落地时：
 
-1. 手工构造 `EM = 00 01 FF...(k-|M|-3) 00 M`，`k=128`；
-2. `SecKeyCreateSignature(key, .rsaSignatureRaw, EM)`；
-3. **用 Java 端 `Signature("NONEwithRSA")` 对同一 HUID 生成的签名做逐字节对比**（同一密钥下 PKCS#1 v1.5 是确定性的，应完全一致）；
-4. 再用 `SecKeyVerifySignature(pub, .rsaSignatureRaw, EM, sig)` 自检。
+1. **直接传 HUID 原始 UTF-8 字节**：`SecKeyCreateSignature(key, .rsaSignatureRaw, M)`；
+2. `.rsaSignatureRaw` 内部会做 PKCS#1 v1.5（block type 1）填充，不要再手工拼 `EM`；
+3. 用 Java 端 `Signature("NONEwithRSA")` 对同一 HUID 生成的签名做逐字节对比
+   （同一密钥下 PKCS#1 v1.5 是确定性的，应完全一致）；
+4. 验签同样传原始字节：`SecKeyVerifySignature(pub, .rsaSignatureRaw, M, sig)`。
+
+> 0.6.13 之前的实现先拼 `00 01 FF..FF 00 M` 再交给 `.rsaSignatureRaw`，
+> 造成二次填充。TFT 会判定 HUID 验证失败，表现是「通道能连、视频请求一直被拒」。
 
 如果第 2 步在某些系统版本被拒绝，改用 OpenSSL：
 `RSA_private_encrypt(EM.len, EM, out, rsa, RSA_PKCS1_PADDING)`。

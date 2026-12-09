@@ -29,10 +29,17 @@ jobs:
 
   build:
     name: 构建 App
-    runs-on: macos-15
+    # iOS 27 的 ScreenCaptureKit / SCContentSharingPicker 需要 Xcode 27。
+    # GitHub 官方 runner 标签：xcode-27（macOS 26 + Xcode 27）。
+    runs-on: xcode-27
     needs: core-tests
     steps:
       - uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          xcodebuild -version
+          swift --version
 
       - name: 安装 XcodeGen
         run: brew install xcodegen

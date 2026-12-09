@@ -21,8 +21,8 @@ public final class AppEnvironment: ObservableObject {
     public let wifiOTA: WiFiOTAClient
     public let navigation: NavigationSession
     let carSocket: CarSocketService
-    let projection = ProjectionLink()
     let tft = TFTProjectionController()
+    let mirror = MirrorCaptureController()
 
     @Published public var isBootstrapping = false
     @Published public var toast: String?
@@ -209,6 +209,8 @@ public final class AppEnvironment: ObservableObject {
     public func signOut() {
         ble.disconnect()
         navigation.stop()
+        tft.stop()
+        mirror.stop()
         api.signOut()
     }
 
@@ -221,8 +223,8 @@ public final class AppEnvironment: ObservableObject {
             fuel.objectWillChange,
             proximity.objectWillChange,
             navigation.objectWillChange,
-            projection.objectWillChange,
             tft.objectWillChange,
+            mirror.objectWillChange,
             flasher.objectWillChange,
             wifiOTA.objectWillChange,
             downloader.objectWillChange

@@ -1,9 +1,11 @@
 import SwiftUI
+import WidgetKit
 import TayoCore
 
 /// 小组件与 Apple Watch 预览。
 ///
-/// 这里只是视觉预览：真正落地 WidgetKit / watchOS target 需要 App Group 与签名。
+/// iOS 小组件已经落到真实的 `TayoWidgets` WidgetKit 扩展；
+/// 下面的卡片用于预览样式，数据来自 App Group 的 `WidgetSharedStore`。
 struct WidgetGalleryView: View {
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var model = HomeViewModel()
@@ -15,6 +17,7 @@ struct WidgetGalleryView: View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
                 hero
+                widgetTipCard
 
                 section("iOS 小组件", subtitle: "主屏幕 / 锁屏")
 
@@ -59,6 +62,21 @@ struct WidgetGalleryView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Theme.Spacing.sm)
+    }
+
+    private var widgetTipCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                SectionHeader("添加小组件", subtitle: "真实 WidgetKit")
+                Text("长按桌面空白处 → 左上角「+」→ 搜索「仕途」→ 选择小号 / 中号 / 大号。锁屏小组件在编辑锁屏时添加。")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                PrimaryButton("刷新小组件数据", systemImage: "arrow.clockwise") {
+                    WidgetCenter.shared.reloadAllTimelines()
+                    env.toast = "已请求刷新小组件"
+                }
+            }
+        }
     }
 
     private func section(_ title: String, subtitle: String) -> some View {

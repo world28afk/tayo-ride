@@ -5,9 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject private var env: AppEnvironment
 
     @State private var wifiDryRun = true
-    @State private var hudMark = "9"
     @State private var voiceEnabled = true
-    @State private var backgroundProjection = true
     @State private var exportedCSV: String?
     @AppStorage("appearance") private var appearance = "system"
 
@@ -27,29 +25,25 @@ struct SettingsView: View {
             Section {
                 Toggle("语音播报", isOn: $voiceEnabled)
                     .onChange(of: voiceEnabled) { value in env.navigation.voiceEnabled = value }
-                Toggle("息屏继续投屏", isOn: $backgroundProjection)
-                    .onChange(of: backgroundProjection) { value in env.navigation.backgroundProjection = value }
             } header: {
                 Text("导航")
-            } footer: {
-                Text("息屏投屏依赖后台定位与静音音频保活，会增加一定耗电。")
             }
 
             Section {
                 Toggle("ECU/PKE OTA 演练模式", isOn: $wifiDryRun)
                     .onChange(of: wifiDryRun) { value in env.wifiOTA.dryRun = value }
-                HStack {
-                    Text("HUD 指令标记")
-                    Spacer()
-                    TextField("9", text: $hudMark)
-                        .keyboardType(.numberPad)
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 60)
-                }
             } header: {
                 Text("实验性功能")
             } footer: {
                 Text("OTA 帧格式尚未实车抓包确认，演练模式只记录日志不下发。关闭前请确认风险。")
+            }
+
+            Section {
+                Text("CarPlay 投屏使用仪表原生通道；手机投屏使用 EasyConn（H.264）。旧的自绘 HUD 投屏导航已移除。")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            } header: {
+                Text("投屏")
             }
 
             Section {
@@ -81,7 +75,6 @@ struct SettingsView: View {
         .onAppear {
             wifiDryRun = env.wifiOTA.dryRun
             voiceEnabled = env.navigation.voiceEnabled
-            backgroundProjection = env.navigation.backgroundProjection
         }
     }
 }

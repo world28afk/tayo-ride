@@ -368,6 +368,23 @@ final class RideTrackSplitTests: XCTestCase {
         XCTAssertLessThan(rides[0].startTime, rides[1].startTime)
     }
 
+    func testBuildTracksSplitsSameDayByStopGap() throws {
+        // 同一天骑两次：中间停车 30 分钟，必须切成两条，而不是按天合成一条。
+        let json = try XCTUnwrap(JSONObject(any: [
+            "data": [
+                ["latitude": 35.000, "longitude": 118.000, "time": "2026-12-06 10:00:00"],
+                ["latitude": 35.001, "longitude": 118.001, "time": "2026-12-06 10:10:00"],
+                ["latitude": 35.010, "longitude": 118.010, "time": "2026-12-06 10:40:00"],
+                ["latitude": 35.011, "longitude": 118.011, "time": "2026-12-06 10:50:00"]
+            ]
+        ]))
+        let rides = RideTrackBuilder.buildTracks(json)
+        XCTAssertEqual(rides.count, 2)
+        XCTAssertEqual(rides.map(\.points.count), [2, 2])
+        XCTAssertEqual(Calendar.current.startOfDay(for: rides[0].startTime),
+                       Calendar.current.startOfDay(for: rides[1].startTime))
+    }
+
     func testOdometerDistancePreferred() {
         // 实测轨迹里的 oDOMileages 是 0.1 km 单位：15050 → 15150 对应约 10 km。
         let points = [

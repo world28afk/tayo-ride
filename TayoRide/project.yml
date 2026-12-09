@@ -48,8 +48,8 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/TayoRide.entitlements
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "0.6.12"
-        CURRENT_PROJECT_VERSION: "35"
+        MARKETING_VERSION: "0.6.13"
+        CURRENT_PROJECT_VERSION: "36"
         ENABLE_PREVIEWS: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -57,6 +57,22 @@ targets:
       - package: TayoCore
       - target: TayoBroadcast
         embed: true
+      # CarPlay 投屏组件（从 一方骑行 0.3.1 解出）。
+      # 只嵌入、不静态链接：App 在运行时 dlopen，模拟器构建不会因为
+      # 缺少 arm64-simulator slice 而链接失败。
+      - framework: Frameworks/ZontesProjectionKit.framework
+        embed: true
+        codeSign: true
+        link: false
+      - target: TayoWidgets
+        embed: true
+    postBuildScripts:
+      - name: Strip device-only CarPlay framework from simulator bundle
+        script: |
+          if [ "$PLATFORM_NAME" = "iphonesimulator" ] && [ -n "$TARGET_BUILD_DIR" ] && [ -n "$FRAMEWORKS_FOLDER_PATH" ]; then
+            rm -rf "${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/ZontesProjectionKit.framework"
+          fi
+        basedOnDependencyAnalysis: false
 
   TayoBroadcast:
     type: app-extension
@@ -72,8 +88,30 @@ targets:
         PRODUCT_NAME: TayoBroadcast
         INFOPLIST_FILE: BroadcastExtension/Info.plist
         CODE_SIGN_ENTITLEMENTS: BroadcastExtension/BroadcastExtension.entitlements
-        MARKETING_VERSION: "0.6.12"
-        CURRENT_PROJECT_VERSION: "35"
+        MARKETING_VERSION: "0.6.13"
+        CURRENT_PROJECT_VERSION: "36"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+    dependencies:
+      - package: TayoCore
+
+  TayoWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: TayoWidgets
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.world28.zontesapp.widgets
+        PRODUCT_NAME: TayoWidgets
+        INFOPLIST_FILE: TayoWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: TayoWidgets/TayoWidgets.entitlements
+        MARKETING_VERSION: "0.6.13"
+        CURRENT_PROJECT_VERSION: "36"
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
     dependencies:

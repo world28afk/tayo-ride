@@ -535,6 +535,9 @@ final class TFTIdentity {
            ] as CFDictionary, nil),
            SecKeyGetBlockSize(priv) == 128 {
             let spki = TFTDER.wrapSPKI(pkcs1PublicKey: pubData)
+            if !TFTRSA.selfTest(privateKey: priv, publicKey: pub) {
+                TFTLog.e("CRYPTO", "RSA NONEwithRSA 自检失败：投屏会因 HUID 验签失败而卡住")
+            }
             return TFTIdentity(phoneUUID: uuid, privateKey: priv, publicKey: pub,
                                publicKeyBase64: spki.base64EncodedString())
         }
@@ -567,6 +570,9 @@ final class TFTIdentity {
         TFTKeychain.set(pubData, account: TFTKeychain.accountPublic)
 
         let spki = TFTDER.wrapSPKI(pkcs1PublicKey: pubData)
+        if !TFTRSA.selfTest(privateKey: priv, publicKey: pub) {
+            TFTLog.e("CRYPTO", "RSA NONEwithRSA 自检失败：投屏会因 HUID 验签失败而卡住")
+        }
         return TFTIdentity(phoneUUID: uuid, privateKey: priv, publicKey: pub,
                            publicKeyBase64: spki.base64EncodedString())
     }
@@ -609,39 +615,41 @@ final class TFTIdentity {
 }
 
 enum TFTRSA {
-    /// 构造 PKCS#1 v1.5 (block type 1) 编码块：
-    /// EM = 0x00 || 0x01 || 0xFF * (k - m - 3) || 0x00 || M
-    static func emsaPKCS1v15(message: Data, blockSize: Int) -> Data? {
-        guard message.count <= blockSize - 11 else { return nil }
-        var em = Data([0x00, 0x01])
-        em.append(contentsOf: [UInt8](repeating: 0xFF, count: blockSize - message.count - 3))
-        em.append(0x00)
-        em.append(message)
-        return em
-    }
-
     /// NONEwithRSA 签名。
-    /// Security 没有“无摘要签名”的高层 API，这里用 `.rsaSignatureRaw` 对
-    /// 手工 PKCS#1 填充后的块做原始私钥运算（等价 Java 的 Signature("NONEwithRSA")）。
-    /// 若某些系统版本拒绝 `.rsaSignatureRaw`，改用 OpenSSL:
-    ///   RSA_private_encrypt(EM.len, EM, out, rsa, RSA_PKCS1_PADDING)
+    ///
+    /// 关键点：`SecKeyAlgorithm.rsaSignatureRaw` 自己就会对输入做
+    /// PKCS#1 v1.5（block type 1）填充，等价 Java 的
+    /// `Signature("NONEwithRSA")`。这里必须传**原始 HUID 字节**；
+    /// 先手工拼 `00 01 FF..FF 00 M` 再交给它会造成二次填充，
+    /// 签名长度仍然对，但内容全错，仪表会直接判定 HUID 验证失败，
+    /// 表现就是「投屏一直连不上」。
     static func signNoneWithRSA(message: Data, privateKey: SecKey) throws -> Data {
         let k = SecKeyGetBlockSize(privateKey)
-        guard let em = emsaPKCS1v15(message: message, blockSize: k) else {
+        guard message.count <= k - 11 else {
             throw TFTError.crypto("消息过长")
         }
         var err: Unmanaged<CFError>?
-        guard let sigCF = SecKeyCreateSignature(privateKey, .rsaSignatureRaw, em as CFData, &err) else {
-            throw TFTError.crypto("SecKeyCreateSignature(.rsaSignatureRaw) 失败: \(String(describing: err))")
+        if let sigCF = SecKeyCreateSignature(privateKey, .rsaSignatureRaw, message as CFData, &err) {
+            return sigCF as Data
+        }
+        // 个别系统版本对 .rsaSignatureRaw 的 1024 位 RSA 处理不一致时，
+        // 退回「PKCS#1 v1.5 + raw digest」，对同一输入等价。
+        var fallbackErr: Unmanaged<CFError>?
+        guard let sigCF = SecKeyCreateSignature(privateKey, .rsaSignatureDigestPKCS1v15Raw,
+                                                message as CFData, &fallbackErr) else {
+            throw TFTError.crypto("SecKeyCreateSignature 失败: \(String(describing: err)) / \(String(describing: fallbackErr))")
         }
         return sigCF as Data
     }
 
     static func verifyNoneWithRSA(message: Data, signature: Data, publicKey: SecKey) -> Bool {
-        let k = SecKeyGetBlockSize(publicKey)
-        guard let em = emsaPKCS1v15(message: message, blockSize: k) else { return false }
         var err: Unmanaged<CFError>?
-        return SecKeyVerifySignature(publicKey, .rsaSignatureRaw, em as CFData, signature as CFData, &err)
+        if SecKeyVerifySignature(publicKey, .rsaSignatureRaw, message as CFData, signature as CFData, &err) {
+            return true
+        }
+        var fallbackErr: Unmanaged<CFError>?
+        return SecKeyVerifySignature(publicKey, .rsaSignatureDigestPKCS1v15Raw,
+                                     message as CFData, signature as CFData, &fallbackErr)
     }
 
     /// 自检：签名 → 验签（等价 my8.f 的 key check）
@@ -1566,6 +1574,8 @@ final class TFTProjectionSession {
     }
 
     func startEncoder(profile: TFTVideoProfile) {
+        // 仪表可能重复发 0x0070/0x0080，重复创建编码器会丢帧和泄漏。
+        guard encoder == nil else { return }
         let cfg = TFTVideoEncoder.Config(width: profile.width, height: profile.height,
                                          fps: profile.fps, bitrate: profile.bitrate)
         let enc = TFTVideoEncoder(config: cfg)

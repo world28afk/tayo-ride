@@ -1,35 +1,26 @@
 import SwiftUI
 import ReplayKit
-import NetworkExtension
 import TayoCore
 
-/// 投屏手机画面。
+/// 手机投屏。
 ///
-/// 官方 1.67 把投屏拆成两个功能：「投屏导航」和「投屏手机画面」。
-/// 手机画面走 ReplayKit 广播扩展采集，再把帧交给传输层（官方用的是
-/// `ReplaykitMirror.appex` + EasyConnect/H.264 通道）。
+/// 链路：ReplayKit 广播扩展采集整屏 → App Group 最新帧 → TFT EasyConn
+/// （H.264 Annex-B，10920/10921/10922 拉模式）→ 仪表。
 ///
-/// 这里提供完整采集侧：系统广播选择器 + 扩展写入共享容器 + 实时预览。
-/// 传输层复用 `TCPFrameTransport`，地址可在页面里配置。
+/// 旧版这里还有一个「直连 TCP 192.168.3.1:8082」的调试开关，它和仪表的
+/// 真实协议完全对不上，已经删除；现在只保留真正能出画面的 EasyConn。
 struct ScreenMirrorPanel: View {
     @EnvironmentObject private var env: AppEnvironment
 
     @State private var latestImage: UIImage?
     @State private var lastFrameAt: Date?
-    @State private var isPreviewing = false
-    @State private var host = "192.168.3.1"
-    @State private var port = "8082"
-    @State private var transportError: String?
     @State private var timer: Timer?
-    @State private var isSending = false
 
     // 仪表投屏二维码
     @State private var showScanner = false
     @State private var qrText = ""
     @State private var machineType = ""
     @State private var ssid = ""
-    @State private var wifiPassword = ""
-    @State private var joinedInstrument = false
     @State private var joinError: String?
 
     private let broadcastExtensionID = "com.world28.zontesapp.broadcast"
@@ -41,7 +32,6 @@ struct ScreenMirrorPanel: View {
             if joinedInstrument {
                 startCard
                 previewCard
-                transportCard
             }
             helpCard
         }
@@ -49,9 +39,6 @@ struct ScreenMirrorPanel: View {
         .frame(maxWidth: .infinity)
         .onAppear { startPolling() }
         .onDisappear { stopPolling() }
-        .onChange(of: env.tft.isRunning) { running in
-            joinedInstrument = running
-        }
         .fullScreenCover(isPresented: $showScanner) {
             QRScannerView(
                 title: "扫描仪表投屏二维码",
@@ -64,6 +51,15 @@ struct ScreenMirrorPanel: View {
                 onClose: { showScanner = false }
             )
         }
+    }
+
+    private var joinedInstrument: Bool {
+        env.tft.isRunning || !ssid.isEmpty
+    }
+
+    private var isIOS27OrLater: Bool {
+        if #available(iOS 27.0, *) { return true }
+        return false
     }
 
     private var hero: some View {
@@ -79,7 +75,7 @@ struct ScreenMirrorPanel: View {
             Text("手机投屏")
                 .font(.system(size: 26, weight: .bold, design: .rounded))
                 .foregroundStyle(Theme.Palette.textPrimary)
-            Text("扫描仪表二维码，把手机画面投到仪表")
+            Text("扫描仪表二维码，把手机画面通过 EasyConn 投到仪表")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Palette.textSecondary)
                 .multilineTextAlignment(.center)
@@ -93,8 +89,8 @@ struct ScreenMirrorPanel: View {
     private var connectCard: some View {
         Card {
             VStack(alignment: .center, spacing: Theme.Spacing.sm) {
-                SectionHeader("连接仪表", subtitle: joinedInstrument ? "已连接" : "先扫描仪表二维码")
-                Text("仪表打开「手机投屏」界面后会显示二维码。先扫码连接仪表 WiFi，再开始投屏。")
+                SectionHeader("连接仪表", subtitle: env.tft.status)
+                Text("仪表打开「手机投屏」界面后会显示二维码。扫描后 App 会加入仪表 Wi-Fi，并在手机上监听 10922 / 10921 / 10920 等仪表回连。")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .multilineTextAlignment(.center)
@@ -103,10 +99,21 @@ struct ScreenMirrorPanel: View {
                     PrimaryButton("扫描仪表二维码", systemImage: "qrcode.viewfinder") {
                         showScanner = true
                     }
-                    SecondaryButton("重连", systemImage: "wifi") {
-                        joinWiFi()
+                    SecondaryButton("重连", systemImage: "arrow.clockwise") {
+                        reconnect()
                     }
-                    .disabled(ssid.isEmpty)
+                    .disabled(qrText.isEmpty)
+                }
+
+                if !qrText.isEmpty {
+                    Button {
+                        joinError = nil
+                        env.tft.startManual(qr: qrText)
+                    } label: {
+                        Label("我已手动连接仪表 WiFi", systemImage: "wifi")
+                            .font(Theme.Font.caption)
+                    }
+                    .buttonStyle(.bordered)
                 }
 
                 if !machineType.isEmpty {
@@ -116,45 +123,49 @@ struct ScreenMirrorPanel: View {
                     InfoRow("仪表 WiFi", value: ssid)
                 }
                 HStack(spacing: Theme.Spacing.xs) {
-                    StatusPill(joinedInstrument ? "TFT 已连接" : "未连接仪表",
-                               color: joinedInstrument ? Theme.Palette.success : Theme.Palette.textSecondary)
+                    StatusPill(
+                        env.tft.isRunning ? "EasyConn 已启动" : "未连接仪表",
+                        color: env.tft.isRunning ? Theme.Palette.success : Theme.Palette.textSecondary
+                    )
                     StatusPill(env.tft.status, color: Theme.Palette.textSecondary)
                 }
                 if let tftError = env.tft.errorText {
                     Text(tftError)
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.danger)
+                        .multilineTextAlignment(.center)
                 }
                 if let joinError {
                     Text(joinError)
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.danger)
+                        .multilineTextAlignment(.center)
                 }
             }
         }
     }
 
     private func handleQR(_ raw: String) {
-        let params = InstrumentFirmwareView.queryParameters(raw)
-        machineType = params["machinetype"] ?? params["machine_type"] ?? ""
-        ssid = params["ssid"] ?? params["wifi"] ?? params["wifi_ssid"] ?? params["ota_wifi"] ?? ""
-        wifiPassword = params["pwd"] ?? params["password"] ?? params["ota_wifi_pwd"] ?? params["wifi_pwd"] ?? ""
+        machineType = ""
+        ssid = ""
         joinError = nil
-        guard !ssid.isEmpty else {
-            joinError = "二维码里没有 ssid，请确认扫描的是仪表投屏二维码。"
-            return
+        do {
+            let instrument = try TFTQRCodeParser.parse(raw)
+            machineType = instrument.machineType ?? ""
+            ssid = instrument.ssid
+            env.tft.start(qr: raw)
+        } catch {
+            joinError = error.localizedDescription
         }
-        joinWiFi()
     }
 
-    private func joinWiFi() {
-        guard !qrText.isEmpty else { return }
+    private func reconnect() {
+        guard !qrText.isEmpty else {
+            joinError = "请先扫描仪表二维码"
+            return
+        }
+        joinError = nil
         env.tft.start(qr: qrText)
-        joinedInstrument = env.tft.isRunning
-        env.projection.adopt(ssid: ssid, machineType: machineType)
-        host = env.projection.host
-        port = env.projection.port
-        env.toast = "正在连接仪表投屏"
     }
 
     // MARK: - 采集
@@ -162,34 +173,72 @@ struct ScreenMirrorPanel: View {
     private var startCard: some View {
         Card {
             VStack(alignment: .center, spacing: Theme.Spacing.sm) {
-                SectionHeader("手机画面", subtitle: isBroadcasting ? "正在采集" : "未开始")
-                Text("点击下方按钮，在系统弹窗里选择「仕途投屏」开始直播。开始后切到任意 App，画面都会持续采集。")
+                SectionHeader("手机画面", subtitle: env.mirror.status)
+                Text(env.mirror.statusDetail)
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .multilineTextAlignment(.center)
 
-                HStack(spacing: Theme.Spacing.md) {
-                    BroadcastPickerButton(extensionID: broadcastExtensionID)
-                        .frame(width: 56, height: 56)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("开始 / 停止投屏")
-                            .font(Theme.Font.headline)
-                            .foregroundStyle(Theme.Palette.textPrimary)
-                        Text(isBroadcasting ? "系统广播已连接" : "调起系统广播面板")
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Palette.textSecondary)
+                if env.mirror.supportsSystemPicker {
+                    // iOS 27 起 ReplayKit 广播选择器被废弃，改走系统内容共享选择器。
+                    PrimaryButton(env.mirror.isCapturing ? "重新选择投屏内容" : "开始系统投屏",
+                                  systemImage: "rectangle.on.rectangle") {
+                        env.mirror.start()
                     }
-                    Spacer()
+                    Text("在弹出的系统面板里选择「整个屏幕」，即可把任意 App 的画面投到仪表。")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .multilineTextAlignment(.center)
+                } else if isIOS27OrLater {
+                    // iOS 27 但当前包没有 ScreenCaptureKit（旧 SDK 构建）：
+                    // 系统广播已废弃，先走应用内录制，保证能出画面。
+                    PrimaryButton("开始应用内录制", systemImage: "record.circle") {
+                        env.mirror.start()
+                    }
+                    Text("当前安装包未包含 iOS 27 的 ScreenCaptureKit（需用 Xcode 27 构建），先用应用内录制。")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.danger)
+                        .multilineTextAlignment(.center)
+                } else {
+                    HStack(spacing: Theme.Spacing.md) {
+                        BroadcastPickerButton(extensionID: broadcastExtensionID)
+                            .frame(width: 56, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("系统广播（iOS 26 及更早）")
+                                .font(Theme.Font.headline)
+                                .foregroundStyle(Theme.Palette.textPrimary)
+                            Text("点击左侧系统按钮，选择「仕途投屏」")
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
+                        Spacer()
+                    }
+                    PrimaryButton("应用内录制（备用）", systemImage: "record.circle") {
+                        env.mirror.start()
+                    }
+                }
+
+                if env.mirror.isCapturing {
+                    SecondaryButton("停止录制", systemImage: "stop.fill") {
+                        env.mirror.stop()
+                    }
                 }
 
                 HStack(spacing: Theme.Spacing.xs) {
                     StatusPill(isBroadcasting ? "采集中" : "未采集",
                                color: isBroadcasting ? Theme.Palette.success : Theme.Palette.textSecondary)
+                    StatusPill(env.mirror.status, color: Theme.Palette.textSecondary)
                     if let lastFrameAt {
                         StatusPill("最近帧 \(lastFrameAt.formatted(date: .omitted, time: .standard))",
                                    color: Theme.Palette.textSecondary)
                     }
+                }
+                if let error = env.mirror.errorText {
+                    Text(error)
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Palette.danger)
+                        .multilineTextAlignment(.center)
                 }
             }
         }
@@ -222,53 +271,28 @@ struct ScreenMirrorPanel: View {
                 }
                 .frame(height: 200)
 
-                Button {
-                    MirrorFrameStore.clear()
-                    latestImage = nil
-                    lastFrameAt = nil
-                } label: {
-                    Label("清空预览", systemImage: "trash")
-                        .font(Theme.Font.caption)
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-    }
-
-    // MARK: - 传输
-
-    private var transportCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader("传输", subtitle: "把画面送到仪表")
                 HStack(spacing: Theme.Spacing.sm) {
-                    TextField("主机", text: $host)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.system(.body, design: .monospaced))
-                        .padding(8)
-                        .background(Theme.Palette.surfaceSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-                    TextField("端口", text: $port)
-                        .keyboardType(.numberPad)
-                        .font(.system(.body, design: .monospaced))
-                        .frame(width: 80)
-                        .padding(8)
-                        .background(Theme.Palette.surfaceSecondary, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
-                }
-                HStack(spacing: Theme.Spacing.sm) {
-                    PrimaryButton(isSending ? "停止发送" : "开始发送",
-                                  systemImage: isSending ? "stop.fill" : "paperplane.fill") {
-                        toggleTransport()
+                    Button {
+                        MirrorFrameStore.clear()
+                        latestImage = nil
+                        lastFrameAt = nil
+                    } label: {
+                        Label("清空预览", systemImage: "trash")
+                            .font(Theme.Font.caption)
                     }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        env.mirror.stop()
+                        env.tft.stop()
+                        latestImage = nil
+                        lastFrameAt = nil
+                    } label: {
+                        Label("停止投屏", systemImage: "stop.fill")
+                            .font(Theme.Font.caption)
+                    }
+                    .buttonStyle(.bordered)
                 }
-                if let transportError {
-                    Text(transportError)
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Palette.danger)
-                }
-                Text("官方通道是 EasyConnect（H.264 over TCP），地址由车机侧发起。这里先支持直连地址，用于自定义/调试。")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
             }
         }
     }
@@ -277,7 +301,7 @@ struct ScreenMirrorPanel: View {
         Card {
             VStack(alignment: .leading, spacing: 6) {
                 SectionHeader("没有画面？")
-                Text("1. 确认「设置 → 控制中心」里已添加屏幕录制。\n2. 点击开始后，在系统列表里选择「仕途投屏」。\n3. 首次使用需要允许「屏幕录制」权限。")
+                Text("1. 确认仪表已进入「手机投屏」并完成二维码扫描。\n2. iOS 27 及以上：点「开始系统投屏」，在系统面板里选择「整个屏幕」。\n3. iOS 26 及更早：在「控制中心 → 屏幕录制」里选择「仕途投屏」。\n4. 首次使用需要允许「屏幕录制 / 屏幕与系统录音」「本地网络」「相机」「定位」权限。\n5. 如果系统不允许自动加入仪表 Wi-Fi，请到「设置 → 无线局域网」手动加入二维码里的 SSID，再点「我已手动连接仪表 WiFi」。\n6. 如果一直停在「等待仪表连接」，在仪表端退出投屏页再重新进入，或点上方「重连」。")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
@@ -308,48 +332,6 @@ struct ScreenMirrorPanel: View {
     private func stopPolling() {
         timer?.invalidate()
         timer = nil
-    }
-
-    private func toggleTransport() {
-        if isSending {
-            env.navigation.mirrorTransport?.stop()
-            env.navigation.mirrorTransport = nil
-            isSending = false
-            return
-        }
-        guard let value = UInt16(port), !host.isEmpty else {
-            transportError = "主机或端口不合法"
-            return
-        }
-        let transport = TCPFrameTransport(host: host, port: value)
-        transport.maxFPS = 8
-        env.navigation.mirrorTransport = transport
-        isSending = true
-        transportError = nil
-        Task {
-            do {
-                try await transport.start()
-                await pushFrames(transport)
-            } catch {
-                transportError = error.localizedDescription
-                isSending = false
-            }
-        }
-    }
-
-    /// 从共享容器取帧并推给传输层。
-    private func pushFrames(_ transport: TCPFrameTransport) async {
-        while isSending {
-            if let frame = MirrorFrameStore.latest(),
-               let image = UIImage(data: frame.data),
-               let cgImage = image.cgImage {
-                try? await transport.send(frame: ProjectionFrame(
-                    image: cgImage,
-                    timestamp: frame.date
-                ))
-            }
-            try? await Task.sleep(nanoseconds: 125_000_000)
-        }
     }
 }
 
