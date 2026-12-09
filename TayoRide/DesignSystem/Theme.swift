@@ -66,11 +66,11 @@ public enum Theme {
         public static let caption = SwiftUI.Font.system(size: 12, weight: .medium)
         public static let mono = SwiftUI.Font.system(size: 13, weight: .regular, design: .monospaced)
 
-        /// 品牌/展示字体：AiDeep（`Resources/AiDeep-2.otf`）。
+        /// 品牌/展示字体：Michroma（`Resources/Michroma-Regular.ttf`）。
         /// 字体缺失时 `Font.custom` 会自动回退到系统字体，不会崩。
         public static func brand(_ size: CGFloat) -> SwiftUI.Font {
             BrandFontRegistry.registerIfNeeded()
-            return .custom("AiDeep-Bold", size: size)
+            return .custom("Michroma-Regular", size: size)
         }
     }
 }
@@ -79,7 +79,7 @@ public enum Theme {
 /// 这里兜底防止 XcodeGen 改了资源打包路径导致字体没进 bundle 根目录。
 private enum BrandFontRegistry {
     static let registered: Bool = {
-        guard let url = Bundle.main.url(forResource: "AiDeep-2", withExtension: "otf") else {
+        guard let url = Bundle.main.url(forResource: "Michroma-Regular", withExtension: "ttf") else {
             return false
         }
         var error: Unmanaged<CFError>?

@@ -184,13 +184,16 @@ struct HomeView: View {
                     )
                 )
 
-            Text("zontes")
-                .font(Theme.Font.brand(108))
-                .foregroundStyle(Theme.Palette.textPrimary.opacity(0.075))
-                .lineLimit(1)
-                .minimumScaleFactor(0.4)
-                .frame(maxWidth: .infinity)
-                .offset(y: 68)
+            BrandWordmark(
+                text: "zontes",
+                size: 128,
+                color: Theme.Palette.textPrimary.opacity(0.08),
+                strokePercent: -6,
+                trackingEm: -0.04
+            )
+            .frame(maxWidth: .infinity)
+            .offset(y: 58)
+            .allowsHitTesting(false)
 
             NavigationLink {
                 FuelLogView().environmentObject(env)
