@@ -176,30 +176,37 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
                 .offset(y: 68)
 
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(percentText(telemetry.fuelPercent))
-                        .font(.system(size: 58, weight: .bold, design: .rounded))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                        .contentTransition(.numericText())
-                    Text("%")
-                        .font(.system(size: 19, weight: .semibold))
+            NavigationLink {
+                FuelLogView().environmentObject(env)
+            } label: {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(percentText(telemetry.fuelPercent))
+                            .font(.system(size: 58, weight: .bold, design: .rounded))
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                            .contentTransition(.numericText())
+                        Text("%")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Theme.Palette.textSecondary.opacity(0.6))
+                            .padding(.leading, 2)
+                    }
+                    ProgressView(value: min(1, max(0, (telemetry.fuelPercent ?? 0) / 100)))
+                        .tint(Theme.Palette.accent)
+                        .frame(width: 168)
+                        .scaleEffect(y: 1.7, anchor: .center)
+                    Text("续航 \(numberText(telemetry.rangeKm)) km")
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.Palette.textSecondary)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.Palette.textSecondary.opacity(0.6))
-                        .padding(.leading, 2)
                 }
-                ProgressView(value: min(1, max(0, (telemetry.fuelPercent ?? 0) / 100)))
-                    .tint(Theme.Palette.accent)
-                    .frame(width: 168)
-                    .scaleEffect(y: 1.7, anchor: .center)
-                Text("续航 \(numberText(telemetry.rangeKm)) km")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.textSecondary)
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
+            .buttonStyle(.plain)
+            .accessibilityLabel("油量与加油记录")
 
             VStack {
                 Spacer(minLength: 0)
