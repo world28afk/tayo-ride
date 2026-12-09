@@ -31,10 +31,11 @@ final class TFTProjectionController: NSObject, ObservableObject, TFTProjectionSe
     func start(qr: String) {
         stop()
         errorText = nil
+        TFTLog.d("QR", "raw=\(qr)")
         do {
             let instrument = try TFTQRCodeParser.parse(qr)
             guard instrument.isSupported else {
-                throw TFTError.qr("二维码缺少 mac / ssid / pwd，或机型不支持投屏")
+                throw TFTError.qr("二维码缺少 ssid，或机型不支持投屏（开放网络可不带密码）")
             }
             instrumentName = instrument.name ?? instrument.machineType ?? instrument.sn
             status = "连接仪表 WiFi…"

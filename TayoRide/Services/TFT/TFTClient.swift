@@ -83,20 +83,23 @@ struct TFTInstrument: Equatable {
     var machineType: String?
     var unknown: [String: String]
 
-    /// 对应 ns1.a(wz8)：扫码结果是否可用于发起投屏
+    /// 对应 ns1.a(wz8)：扫码结果是否可用于发起投屏。
+    ///
+    /// 官方仪表二维码可能只带 `ssid` + `machinetype`（WiFi 为开放网络、没有密码/MAC），
+    /// 所以这里只在「有密码」时才校验加密方式，不再强制要求 mac。
     var isSupported: Bool {
         if let mt = machineType, mt.hasPrefix("JD_") { return false }
-        guard mac != nil else { return false }
         guard !ssid.isEmpty else { return false }
-        guard let pwd = password, !pwd.isEmpty else { return false }
+        guard let pwd = password, !pwd.isEmpty else { return true }
         let normalized = (auth ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let allowed: Set<String> = ["", "WPA-PSK", "WPA2-PSK", "WPA/WPA2-PSK", "WPA_PSK",
                                     "WPA2", "WPA3-SAE", "WPA3", "SAE"]
         return allowed.contains(normalized)
     }
 
-    /// 供 NEHotspotConfiguration 使用的加密类型
+    /// 供 NEHotspotConfiguration 使用的加密类型；没有密码就是开放网络。
     var hotspotEncryption: TFTWiFiEncryption {
+        guard let pwd = password, !pwd.isEmpty else { return .open }
         let a = (auth ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         switch a {
         case "WPA3", "WPA3-SAE", "SAE": return .wpa3
@@ -108,7 +111,7 @@ struct TFTInstrument: Equatable {
 }
 
 enum TFTWiFiEncryption {
-    case wpa2, wpa3, wep
+    case wpa2, wpa3, wep, open
 }
 
 enum TFTQRCodeParser {
@@ -166,12 +169,16 @@ enum TFTQRCodeParser {
             return v.isEmpty ? nil : v
         }
 
-        guard let ssid = lastNonEmpty(["ssid"]), !ssid.isEmpty else {
+        guard let ssid = lastNonEmpty(["ssid", "wifi", "wifi_ssid", "wifissid", "wifiname",
+                                       "wifi_name", "ota_wifi"]), !ssid.isEmpty else {
             throw TFTError.qr("missing ssid")
         }
 
         let known: Set<String> = ["modelid", "model_id", "model-id", "sn", "action", "ssid",
-                                  "pwd", "password", "pass", "auth", "name", "mac",
+                                  "wifi", "wifi_ssid", "wifissid", "wifiname", "wifi_name", "ota_wifi",
+                                  "pwd", "password", "pass", "wifi_pwd", "wifipwd", "wifi_password",
+                                  "wifipassword", "ota_wifi_pwd",
+                                  "auth", "name", "mac", "bssid", "wifi_mac", "wifimac", "wifi_bssid",
                                   "machinetype", "machine_type", "machine-type"]
 
         var unknown: [String: String] = [:]
@@ -184,10 +191,11 @@ enum TFTQRCodeParser {
             sn: lastNonEmpty(["sn"]),
             action: lastNonEmpty(["action"]).flatMap { Int($0) },
             ssid: ssid,
-            password: lastNonEmpty(["pwd", "password", "pass"]),
+            password: lastNonEmpty(["pwd", "password", "pass", "ota_wifi_pwd", "wifipwd",
+                                    "wifi_pwd", "wifi_password", "wifipassword"]),
             auth: lastNonEmpty(["auth"]),
             name: lastNonEmpty(["name"]),
-            mac: lastNonEmpty(["mac"]),
+            mac: lastNonEmpty(["mac", "bssid", "wifimac", "wifi_mac", "wifi_bssid"]),
             machineType: lastNonEmpty(["machinetype", "machine_type", "machine-type"]),
             unknown: unknown
         )
@@ -682,6 +690,8 @@ enum TFTWiFi {
                      completion: @escaping (Result<Void, Error>) -> Void) {
         let config: NEHotspotConfiguration
         switch encryption {
+        case .open:
+            config = NEHotspotConfiguration(ssid: ssid)
         case .wpa3:
             config = NEHotspotConfiguration(ssid: ssid, passphrase: password ?? "", isWEP: false)
             config.joinOnce = false

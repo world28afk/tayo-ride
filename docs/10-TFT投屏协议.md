@@ -146,6 +146,16 @@ WiFi 连接侧接受的安全模式（`s69.smali:295-515`）：`WPA3-SAE`、`WPA
 
 `action` / `modelId` 只被写入 Intent extras（`c39.smali:277,303`：`tft_model_id`、`tft_qr_action`），**客户端没有基于 action 的分支逻辑**，可安全透传。`[推断]` action 供 TFT/服务端区分“绑定/切换/维护”等场景。
 
+> **本实现差异（真机适配）**：Zontes 仪表二维码实测可能只带 `ssid` + `machinetype`
+> （AP 为开放网络，没有 `mac`/`pwd`），或者把密码放在 `OTA_WIFI_PWD` 一类键里。
+> 因此 App 端放宽为：
+> - `ssid` 必填；密码可空（走 `NEHotspotConfiguration(ssid:)` 开放网络）；
+> - `mac` 可选（只用于日志）；
+> - 兼容别名：`ssid`/`wifi`/`wifi_ssid`/`OTA_WIFI`，
+>   `pwd`/`password`/`OTA_WIFI_PWD`/`wifi_pwd`，`mac`/`bssid`/`wifi_mac`。
+>
+> 这样 `ssid=A004DC0D308A6958&machinetype=AJ_MZB102_...` 这类二维码也能继续连。
+
 ---
 
 ## 3. 发现（Discovery）

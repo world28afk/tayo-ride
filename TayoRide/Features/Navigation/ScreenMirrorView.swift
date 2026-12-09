@@ -136,9 +136,9 @@ struct ScreenMirrorPanel: View {
 
     private func handleQR(_ raw: String) {
         let params = InstrumentFirmwareView.queryParameters(raw)
-        machineType = params["machinetype"] ?? ""
-        ssid = params["ssid"] ?? ""
-        wifiPassword = params["pwd"] ?? ""
+        machineType = params["machinetype"] ?? params["machine_type"] ?? ""
+        ssid = params["ssid"] ?? params["wifi"] ?? params["wifi_ssid"] ?? params["ota_wifi"] ?? ""
+        wifiPassword = params["pwd"] ?? params["password"] ?? params["ota_wifi_pwd"] ?? params["wifi_pwd"] ?? ""
         joinError = nil
         guard !ssid.isEmpty else {
             joinError = "二维码里没有 ssid，请确认扫描的是仪表投屏二维码。"
@@ -150,7 +150,7 @@ struct ScreenMirrorPanel: View {
     private func joinWiFi() {
         guard !qrText.isEmpty else { return }
         env.tft.start(qr: qrText)
-        joinedInstrument = true
+        joinedInstrument = env.tft.isRunning
         env.projection.adopt(ssid: ssid, machineType: machineType)
         host = env.projection.host
         port = env.projection.port

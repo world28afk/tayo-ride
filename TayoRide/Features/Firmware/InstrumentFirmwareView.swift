@@ -328,7 +328,7 @@ struct InstrumentFirmwareView: View {
         for pair in candidate.split(separator: "&") {
             let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
             guard parts.count == 2 else { continue }
-            let key = String(parts[0]).removingPercentEncoding ?? String(parts[0])
+            let key = (String(parts[0]).removingPercentEncoding ?? String(parts[0])).lowercased()
             let value = String(parts[1]).removingPercentEncoding ?? String(parts[1])
             result[key] = value
         }
