@@ -38,6 +38,7 @@ struct HomeView: View {
             }
             .background(Theme.Palette.background.ignoresSafeArea())
             .refreshable { await model.load(api: env.api, session: env.session) }
+            .onAppear { env.startAutoConnectScanIfNeeded() }
             .task {
                 await model.load(api: env.api, session: env.session)
                 // 最近骑行 / 今日里程：页面停留期间定时刷新，避免骑完一段还显示旧数据。
@@ -120,7 +121,7 @@ struct HomeView: View {
                     Circle()
                         .fill(connectionColor)
                         .frame(width: 7, height: 7)
-                    Text(env.ble.state.isConnected ? "已连接" : "未连接")
+                    Text(connectionText)
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
                 }
@@ -133,9 +134,24 @@ struct HomeView: View {
         .padding(.top, Theme.Spacing.xs)
     }
 
+    private var connectionText: String {
+        switch env.ble.state {
+        case .ready, .connected: return "已连接"
+        case .connecting: return "连接中"
+        case .scanning: return "搜索中"
+        case .bluetoothOff: return "蓝牙关闭"
+        case .unauthorized: return "未授权"
+        default: return "未连接"
+        }
+    }
+
     private var connectionColor: Color {
-        env.ble.state.isReady ? Theme.Palette.success :
-            (env.ble.state.isConnected ? Theme.Palette.warning : Theme.Palette.textSecondary.opacity(0.4))
+        switch env.ble.state {
+        case .ready, .connected: return Theme.Palette.success
+        case .connecting, .scanning: return Theme.Palette.warning
+        case .bluetoothOff, .unauthorized: return Theme.Palette.danger
+        default: return Theme.Palette.textSecondary.opacity(0.4)
+        }
     }
 
     // MARK: - 车辆图片

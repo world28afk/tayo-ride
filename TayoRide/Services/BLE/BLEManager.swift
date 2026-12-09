@@ -119,6 +119,11 @@ public final class BLEManager: NSObject, ObservableObject {
     // MARK: - 扫描 / 连接
 
     public func startScanning() {
+        // 已连接 / 正在连接时不要再扫描：
+        // 车机连上后通常停止广播，重启扫描只会把状态改成“搜索中”，
+        // 看起来像掉线，而且会把设备列表清空。
+        if state.isConnected { return }
+        if case .connecting = state { return }
         wantsScanning = true
         manualDisconnect = false
         guard central.state == .poweredOn else {
@@ -441,18 +446,26 @@ extension BLEManager: CBCentralManagerDelegate {
     }
 
     /// 靠近自动连接：同一辆目标车连续两次广播 RSSI 达标才连，避免误连。
+    ///
+    /// 优先按 mcuid / PKE 码精确匹配；如果广播里拿不到可比的 mcuid（不同固件的
+    /// manufacturer data 布局不一样），退化为「距离足够近（≥ -58dBm）且连续 3 次」
+    /// 的唯一一辆 PKE / UART 车，保证“站在车边就能连上”。
     private func considerAutoConnect(_ device: DiscoveredBike, rssi: Int) {
-        guard autoConnectEnabled, state == .scanning, rssi != 127, rssi >= autoConnectRSSIThreshold else {
+        guard autoConnectEnabled, state == .scanning, rssi != 127 else {
             autoConnectHits[device.id] = 0
             return
         }
-        guard isExpectedVehicle(device) else {
+
+        let matched = isExpectedVehicle(device)
+        let minimumRSSI = matched ? autoConnectRSSIThreshold : -58
+        guard rssi >= minimumRSSI else {
             autoConnectHits[device.id] = 0
             return
         }
+
         let hits = (autoConnectHits[device.id] ?? 0) + 1
         autoConnectHits[device.id] = hits
-        if hits >= 2 {
+        if hits >= (matched ? 2 : 3) {
             autoConnectHits.removeAll()
             connect(device)
         }
