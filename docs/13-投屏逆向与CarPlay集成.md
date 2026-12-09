@@ -85,7 +85,12 @@ return nav;
 2. 模拟器构建时用 post-build 脚本把设备框架从 `.app/Frameworks` 移除；
 3. 运行时 `dlopen("@executable_path/Frameworks/ZontesProjectionKit.framework/ZontesProjectionKit")`；
 4. `NSClassFromString("ZontesProjectionEntry")` + `class_getClassMethod` 调 `makeViewController`；
-5. SwiftUI 用一个容器 `UIViewController` 承载它，关闭时调用 `stopViewController:`。
+5. 用 **UIKit 最顶层 VC 直接 `present` 框架返回的 `UINavigationController`**，
+   不要塞进 SwiftUI 的 `fullScreenCover`：框架会在 `viewDidAppear` 里再
+   `present` 自己的引导页，child + 已存在的 cover 会让 present 走错层级，
+   表现就是 CarPlay 界面一闪就退出；
+6. 关闭按钮覆盖在框架 view 上（`UIButton`），避免被框架重建 `navigationItem` 覆盖；
+   关闭时调 `stopViewController:` 再 dismiss。
 
 模拟器下直接返回「请在真机使用」，不会崩。
 

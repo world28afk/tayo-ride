@@ -109,7 +109,6 @@ final class CarPlayProjection {
 // MARK: - 入口面板
 
 struct CarPlayProjectionPanel: View {
-    @State private var showProjection = false
     @State private var errorText: String?
 
     var body: some View {
@@ -120,9 +119,6 @@ struct CarPlayProjectionPanel: View {
         }
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .fullScreenCover(isPresented: $showProjection) {
-            CarPlayProjectionScreen()
-        }
     }
 
     private var hero: some View {
@@ -191,118 +187,111 @@ struct CarPlayProjectionPanel: View {
 
     private func open() {
         errorText = nil
-        if CarPlayProjection.shared.isAvailable {
-            showProjection = true
-        } else {
-            errorText = CarPlayProjection.shared.lastError ?? "CarPlay 投屏组件不可用"
+        if let error = CarPlayProjectionPresenter.shared.present() {
+            errorText = error
         }
     }
 }
 
-// MARK: - 全屏容器
+// MARK: - UIKit 直接呈现
 
-private struct CarPlayProjectionScreen: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var controller: UIViewController?
-    @State private var errorText: String?
+/// 用 UIKit 直接把框架的 `UINavigationController` 全屏 present。
+///
+/// 之前把它作为 child 塞进 SwiftUI 的 `fullScreenCover`，框架内部在
+/// `viewDidAppear` 里又会 `present` 自己的引导页；child + 已存在的 cover
+/// 会让 UIKit 的 present 走错层级，表现为 CarPlay 界面一闪就退出。
+/// 这里改成由最顶层 VC 直接 present，框架的 `present/dismiss` 处于同一套
+/// presentation 链里；关闭按钮改成覆盖在框架 view 上的 UIButton，避免被
+/// 框架重建 navigationItem 时覆盖。
+final class CarPlayProjectionPresenter: NSObject, UIAdaptivePresentationControllerDelegate {
+    static let shared = CarPlayProjectionPresenter()
 
-    var body: some View {
-        ZStack {
-            if let controller {
-                CarPlayControllerHost(controller: controller)
-                    .ignoresSafeArea()
+    private weak var presented: UIViewController?
+    private var closeButton: UIButton?
+
+    private override init() { super.init() }
+
+    /// 成功返回 nil，失败返回可展示的错误。
+    func present() -> String? {
+        if let presented, presented.presentingViewController != nil {
+            return nil
+        }
+        guard let parent = UIApplication.shared.topMostViewController else {
+            return "找不到当前界面"
+        }
+        guard CarPlayProjection.shared.isAvailable else {
+            return CarPlayProjection.shared.lastError ?? "CarPlay 投屏组件不可用"
+        }
+        guard let controller = CarPlayProjection.shared.makeViewController() else {
+            return CarPlayProjection.shared.lastError ?? "CarPlay 组件没有返回界面"
+        }
+        controller.modalPresentationStyle = .fullScreen
+        controller.modalTransitionStyle = .coverVertical
+        parent.present(controller, animated: true) { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            self.presented = controller
+            controller.presentationController?.delegate = self
+            self.installCloseButton(on: controller)
+        }
+        return nil
+    }
+
+    @objc private func closeTapped() {
+        guard let controller = presented else { return }
+        CarPlayProjection.shared.stop(controller)
+        controller.dismiss(animated: true) { [weak self] in
+            self?.presented = nil
+            self?.closeButton?.removeFromSuperview()
+            self?.closeButton = nil
+        }
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        CarPlayProjection.shared.stop(presentationController.presentedViewController)
+        presented = nil
+        closeButton?.removeFromSuperview()
+        closeButton = nil
+    }
+
+    private func installCloseButton(on controller: UIViewController) {
+        closeButton?.removeFromSuperview()
+        let button = UIButton(type: .system)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.setImage(UIImage(systemName: "xmark"), for: .normal)
+        button.tintColor = .white
+        button.backgroundColor = UIColor.black.withAlphaComponent(0.5)
+        button.layer.cornerRadius = 18
+        button.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        controller.view.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            button.topAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.topAnchor, constant: 10),
+            button.widthAnchor.constraint(equalToConstant: 36),
+            button.heightAnchor.constraint(equalToConstant: 36)
+        ])
+        closeButton = button
+    }
+}
+
+private extension UIApplication {
+    var topMostViewController: UIViewController? {
+        let scenes = connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow)
+            ?? scenes.flatMap(\.windows).first
+        var top = window?.rootViewController
+        while let current = top {
+            if let presented = current.presentedViewController {
+                top = presented
+            } else if let nav = current as? UINavigationController {
+                top = nav.visibleViewController
+            } else if let tab = current as? UITabBarController {
+                top = tab.selectedViewController
             } else {
-                VStack(spacing: Theme.Spacing.md) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 34))
-                        .foregroundStyle(Theme.Palette.danger)
-                    Text(errorText ?? "CarPlay 投屏组件未就绪")
-                        .font(Theme.Font.body)
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, Theme.Spacing.lg)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.Palette.background)
-            }
-
-            VStack {
-                HStack {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
-                            .background(.black.opacity(0.5), in: Circle())
-                    }
-                    Spacer()
-                }
-                Spacer()
-            }
-            .padding(.leading, 12)
-            .padding(.top, 10)
-        }
-        .onAppear {
-            guard controller == nil else { return }
-            controller = CarPlayProjection.shared.makeViewController()
-            if controller == nil {
-                errorText = CarPlayProjection.shared.lastError
+                break
             }
         }
-        .onDisappear {
-            CarPlayProjection.shared.stop(controller)
-            controller = nil
-        }
+        return top
     }
 }
 
-private struct CarPlayControllerHost: UIViewControllerRepresentable {
-    let controller: UIViewController
 
-    func makeUIViewController(context: Context) -> UIViewController {
-        CarPlayContainerController(child: controller)
-    }
-
-    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
-}
-
-private final class CarPlayContainerController: UIViewController {
-    private let child: UIViewController
-
-    init(child: UIViewController) {
-        self.child = child
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .black
-        addChild(child)
-        child.view.frame = view.bounds
-        child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(child.view)
-        child.didMove(toParent: self)
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        child.view.frame = view.bounds
-    }
-
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        child.supportedInterfaceOrientations
-    }
-
-    override var shouldAutorotate: Bool { child.shouldAutorotate }
-
-    override var prefersStatusBarHidden: Bool { child.prefersStatusBarHidden }
-
-    override var preferredStatusBarStyle: UIStatusBarStyle { child.preferredStatusBarStyle }
-
-    override var prefersHomeIndicatorAutoHidden: Bool { child.prefersHomeIndicatorAutoHidden }
-}
