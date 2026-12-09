@@ -77,12 +77,20 @@ public final class NavigationSession: NSObject, ObservableObject {
     // MARK: - 开始 / 结束
 
     /// 提前请求定位权限（进入导航页时调用）。
+    ///
+    /// 注意：这里**不要**调用 `requestLocation()`。
+    /// iOS 26/27 上从授权回调 / Task 里调它会让 CoreLocation 抛 ObjC 异常直接 abort
+    /// （0.6.7 的闪退就是 `locationManagerDidChangeAuthorization` 里这一句引起的）。
+    /// 只用 `manager.location` 的缓存值，真正导航时再 `startUpdatingLocation()`。
     public func requestLocationPermission() {
         if locationManager.authorizationStatus == .notDetermined {
             locationManager.requestAlwaysAuthorization()
         } else if locationManager.authorizationStatus == .authorizedAlways
                     || locationManager.authorizationStatus == .authorizedWhenInUse {
-            locationManager.requestLocation()
+            if let location = locationManager.location {
+                currentCoordinate = location.coordinate
+                onLocationUpdate?(location.coordinate)
+            }
         }
     }
 
@@ -330,7 +338,10 @@ extension NavigationSession: CLLocationManagerDelegate {
                 self.errorText = SessionError.locationDenied.localizedDescription
             } else if manager.authorizationStatus == .authorizedAlways
                         || manager.authorizationStatus == .authorizedWhenInUse {
-                manager.requestLocation()
+                if let location = manager.location {
+                    self.currentCoordinate = location.coordinate
+                    self.onLocationUpdate?(location.coordinate)
+                }
             }
         }
     }
