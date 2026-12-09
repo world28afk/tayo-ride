@@ -48,10 +48,19 @@ final class TFTProjectionController: NSObject, ObservableObject, TFTProjectionSe
                     guard let self else { return }
                     switch result {
                     case .failure(let error):
-                        self.errorText = "WiFi 连接失败：\(error.localizedDescription)"
+                        self.errorText = "WiFi 连接失败：\(error.localizedDescription)。若一直失败，可到系统「设置 → 无线局域网」手动加入 \(instrument.ssid) 后回来重试"
                         self.status = "WiFi 连接失败"
                     case .success:
-                        self.launch(instrument: instrument)
+                        TFTWiFi.currentSSID { ssid in
+                            Task { @MainActor in
+                                if let ssid, !ssid.isEmpty, ssid != instrument.ssid {
+                                    self.errorText = "未连接到仪表 WiFi（当前 \(ssid)），请重试或手动到系统设置里加入 \(instrument.ssid)"
+                                    self.status = "WiFi 不匹配"
+                                    return
+                                }
+                                self.launch(instrument: instrument)
+                            }
+                        }
                     }
                 }
             }

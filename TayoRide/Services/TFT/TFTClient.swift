@@ -684,6 +684,13 @@ enum TFTDER {
 // MARK: - 8. WiFi 加入
 
 enum TFTWiFi {
+    /// 当前 WiFi 名称，用来确认 NEHotspotConfiguration 是否真的连上了仪表热点。
+    static func currentSSID(completion: @escaping (String?) -> Void) {
+        NEHotspotNetwork.fetchCurrent { network in
+            completion(network?.ssid)
+        }
+    }
+
     /// 对应 s69：加入 TFT AP。iOS 只能通过 NEHotspotConfiguration 加入。
     /// 注意：需要 Hotspot Configuration entitlement；WEP 在 iOS 上不可用。
     static func join(ssid: String, password: String?, encryption: TFTWiFiEncryption,
@@ -756,7 +763,9 @@ final class TFTDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDelegat
         }
 
         // 网关回退（iOS 无公开网关 API：用本机 IPv4 推测 .1/.254）
-        for gw in TFTNetwork.localGatewayGuesses() {
+        var seenHosts = Set<String>()
+        for gw in TFTNetwork.localGatewayGuesses() + TFTNetwork.knownGatewayHosts {
+            guard seenHosts.insert(gw).inserted else { continue }
             append(TFTEndpointCandidate(host: gw, port: 10930, source: .gateway))
         }
 
@@ -847,6 +856,11 @@ enum TFTNetwork {
         let prefix = "\(parts[0]).\(parts[1]).\(parts[2])"
         return ["\(prefix).1", "\(prefix).254"]
     }
+
+    /// 常见仪表热点网关：即使拿不到 en0 地址也兜底试一遍。
+    static let knownGatewayHosts = [
+        "192.168.3.1", "192.168.4.1", "192.168.1.1", "192.168.0.1", "10.0.0.1"
+    ]
 }
 
 // MARK: - 10. 探测

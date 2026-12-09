@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import UIKit
 import TayoCore
 
 struct NavigationScreen: View {
@@ -63,7 +64,16 @@ struct NavigationScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             completer.onUpdate = { completions = $0 }
+            navigation.onLocationUpdate = { coordinate in
+                completer.updateRegion(center: coordinate)
+            }
+            if let coordinate = navigation.currentCoordinate {
+                completer.updateRegion(center: coordinate)
+            }
             navigation.requestLocationPermission()
+        }
+        .onDisappear {
+            navigation.onLocationUpdate = nil
         }
         .fullScreenCover(isPresented: $showScanner) {
             QRScannerView(
@@ -176,6 +186,32 @@ struct NavigationScreen: View {
                 .buttonStyle(.plain)
             }
 
+            if !query.trimmingCharacters(in: .whitespaces).isEmpty, NavigationApp.amap.isInstalled {
+                Button {
+                    openAmapSearch(query)
+                } label: {
+                    Card(padding: Theme.Spacing.sm) {
+                        HStack(spacing: Theme.Spacing.sm) {
+                            Image(systemName: "location.north.circle.fill")
+                                .foregroundStyle(Theme.Palette.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("在高德地图中搜索「\(query)」")
+                                    .font(Theme.Font.body)
+                                    .foregroundStyle(Theme.Palette.textPrimary)
+                                Text("可用高德摩托车导航")
+                                    .font(Theme.Font.caption)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+
             if completions.isEmpty && !query.isEmpty {
                 Card {
                     Text("没有匹配的地点，试试更具体的关键词。")
@@ -190,21 +226,12 @@ struct NavigationScreen: View {
 
     private var activePanel: some View {
         VStack(spacing: Theme.Spacing.md) {
-            if let frame = navigation.previewFrame {
-                Image(decorative: frame, scale: 1)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                            .strokeBorder(Theme.Palette.separator, lineWidth: 0.5)
-                    )
-            }
+            routeMapCard
 
             Card {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     HStack {
-                        Text(navigation.update.maneuver.text)
+                        Text(navigation.destinationName.isEmpty ? navigation.update.maneuver.text : navigation.destinationName)
                             .font(Theme.Font.headline)
                             .foregroundStyle(Theme.Palette.textPrimary)
                         Spacer()
@@ -213,9 +240,13 @@ struct NavigationScreen: View {
                             color: navigation.isBackgroundMode ? Theme.Palette.success : Theme.Palette.textSecondary
                         )
                     }
-                    Text("\(Int(navigation.update.distanceToManeuver)) 米后 · \(navigation.update.roadName)")
+                    Text("\(navigation.update.maneuver.text) · \(Int(navigation.update.distanceToManeuver)) 米后")
                         .font(Theme.Font.body)
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                    Text(navigation.update.roadName)
+                        .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
+                        .lineLimit(2)
                     Text("剩余 \(String(format: "%.1f", navigation.update.remainingDistance / 1000)) km · 约 \(navigation.update.remainingMinutes) 分钟")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
@@ -225,7 +256,43 @@ struct NavigationScreen: View {
             PrimaryButton("结束导航", systemImage: "xmark.circle") {
                 navigation.stop()
             }
+
+            if NavigationApp.amap.isInstalled {
+                SecondaryButton("用高德导航（可在高德切摩托车）", systemImage: "location.north.circle.fill") {
+                    openInAmap()
+                }
+            }
         }
+    }
+
+    private var routeMapCard: some View {
+        let revision = "\(navigation.routeCoordinates.count)-\(navigation.destinationCoordinate?.latitude ?? 0)-\(navigation.destinationCoordinate?.longitude ?? 0)"
+        return NavigationRouteMap(
+            coordinates: navigation.routeCoordinates,
+            destination: navigation.destinationCoordinate,
+            revision: revision
+        )
+        .frame(height: 240)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                .strokeBorder(Theme.Palette.separator, lineWidth: 0.5)
+        )
+    }
+
+    private func openInAmap() {
+        guard let coordinate = navigation.destinationCoordinate else { return }
+        NavigationApp.amap.open(NavigationDestination(
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude,
+            name: navigation.destinationName
+        ))
+    }
+
+    private func openAmapSearch(_ keyword: String) {
+        let encoded = keyword.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        guard let url = URL(string: "iosamap://poi?sourceApplication=shitu&keywords=\(encoded)") else { return }
+        UIApplication.shared.open(url)
     }
 
     // MARK: - 后台说明
@@ -266,6 +333,12 @@ struct NavigationScreen: View {
         defer { isStarting = false }
 
         let request = MKLocalSearch.Request(completion: completion)
+        if let coordinate = navigation.currentCoordinate {
+            request.region = MKCoordinateRegion(
+                center: coordinate,
+                span: MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
+            )
+        }
         do {
             let response = try await MKLocalSearch(request: request).start()
             guard let item = response.mapItems.first else {
@@ -295,18 +368,33 @@ final class SearchCompleter: NSObject, MKLocalSearchCompleterDelegate {
     var onUpdate: (([MKLocalSearchCompletion]) -> Void)?
 
     private let completer = MKLocalSearchCompleter()
+    private var lastQuery = ""
 
     override init() {
         super.init()
         completer.delegate = self
         completer.resultTypes = [.address, .pointOfInterest]
+        // 默认给全国范围，收到定位后收紧到用户附近；
+        // 之前写死上海，导致外地用户搜出来的都是上海/外地结果。
         completer.region = MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737),
-            span: MKCoordinateSpan(latitudeDelta: 0.5, longitudeDelta: 0.5)
+            center: CLLocationCoordinate2D(latitude: 34.0, longitude: 108.0),
+            span: MKCoordinateSpan(latitudeDelta: 30, longitudeDelta: 30)
         )
     }
 
+    /// 用当前位置收紧搜索范围（约 35km 见方），结果会优先本地。
+    func updateRegion(center: CLLocationCoordinate2D) {
+        completer.region = MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
+        )
+        if !lastQuery.isEmpty {
+            completer.queryFragment = lastQuery
+        }
+    }
+
     func update(query: String) {
+        lastQuery = query
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else {
             onUpdate?([])
             return

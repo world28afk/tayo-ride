@@ -35,6 +35,12 @@ public final class NavigationSession: NSObject, ObservableObject {
     @Published public private(set) var errorText: String?
     @Published public private(set) var isBackgroundMode = false
     @Published public private(set) var keepAliveError: String?
+    /// 当前路线 / 当前位置 / 终点，供页面画地图。
+    @Published public private(set) var routeCoordinates: [CLLocationCoordinate2D] = []
+    @Published public private(set) var currentCoordinate: CLLocationCoordinate2D?
+    @Published public private(set) var destinationCoordinate: CLLocationCoordinate2D?
+    /// 定位回调：用来把搜索区域收敛到用户附近。
+    public var onLocationUpdate: ((CLLocationCoordinate2D) -> Void)?
 
     public var transport: ProjectionTransport?
     /// 手机画面投屏的传输层（与导航投屏相互独立）。
@@ -49,7 +55,6 @@ public final class NavigationSession: NSObject, ObservableObject {
     private let speech = AVSpeechSynthesizer()
 
     private var route: MKRoute?
-    private var routeCoordinates: [CLLocationCoordinate2D] = []
     private var routeStepEnds: [CLLocationCoordinate2D] = []
     private var stepManeuvers: [Maneuver] = []
     private var stepInstructions: [String] = []
@@ -75,6 +80,9 @@ public final class NavigationSession: NSObject, ObservableObject {
     public func requestLocationPermission() {
         if locationManager.authorizationStatus == .notDetermined {
             locationManager.requestAlwaysAuthorization()
+        } else if locationManager.authorizationStatus == .authorizedAlways
+                    || locationManager.authorizationStatus == .authorizedWhenInUse {
+            locationManager.requestLocation()
         }
     }
 
@@ -105,6 +113,8 @@ public final class NavigationSession: NSObject, ObservableObject {
         self.route = route
         routeDistance = route.distance
         routeCoordinates = route.polyline.coordinates
+        destinationCoordinate = destination.placemark.coordinate
+        currentCoordinate = locationManager.location?.coordinate
         prepareSteps(route)
         currentStepIndex = 0
         spokenThresholds = []
@@ -230,7 +240,7 @@ public final class NavigationSession: NSObject, ObservableObject {
             distanceToManeuver: distanceToManeuver,
             roadName: stepInstructions.indices.contains(currentStepIndex) ? stepInstructions[currentStepIndex] : "",
             remainingDistance: remaining,
-            remainingMinutes: max(1, Int(remaining / max(8.0, lastSpeed ?? 30) * 60)),
+            remainingMinutes: max(1, Int((remaining / 1000) / max(8.0, lastSpeed ?? 30) * 60)),
             speedKmh: lastSpeed,
             isOffRoute: distance(from: location.coordinate, to: routeCoordinates[nearestIndex]) > 60
         )
@@ -307,13 +317,20 @@ extension NavigationSession: CLLocationManagerDelegate {
 
     public nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
-        Task { @MainActor in self.handle(location: location) }
+        Task { @MainActor in
+            self.currentCoordinate = location.coordinate
+            self.onLocationUpdate?(location.coordinate)
+            self.handle(location: location)
+        }
     }
 
     public nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
             if manager.authorizationStatus == .denied {
                 self.errorText = SessionError.locationDenied.localizedDescription
+            } else if manager.authorizationStatus == .authorizedAlways
+                        || manager.authorizationStatus == .authorizedWhenInUse {
+                manager.requestLocation()
             }
         }
     }
