@@ -10,6 +10,7 @@ struct HomeView: View {
     @EnvironmentObject private var env: AppEnvironment
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = HomeViewModel()
+    @StateObject private var locator = PhoneLocator()
 
     @State private var showConnection = false
     @State private var showAuth = false
@@ -38,7 +39,10 @@ struct HomeView: View {
             }
             .background(Theme.Palette.background.ignoresSafeArea())
             .refreshable { await model.load(api: env.api, session: env.session) }
-            .onAppear { env.startAutoConnectScanIfNeeded() }
+            .onAppear {
+                env.startAutoConnectScanIfNeeded()
+                locator.start(continuous: false)
+            }
             .task {
                 await model.load(api: env.api, session: env.session)
                 // 最近骑行 / 今日里程：页面停留期间定时刷新，避免骑完一段还显示旧数据。
@@ -50,6 +54,7 @@ struct HomeView: View {
             }
             .onChange(of: scenePhase) { phase in
                 guard phase == .active else { return }
+                locator.start(continuous: false)
                 Task { await model.refreshRides(api: env.api, session: env.session) }
             }
             .navigationBarHidden(true)
@@ -412,9 +417,11 @@ struct HomeView: View {
                     Text("车辆位置")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
-                    Text("点击寻车")
+                    Text(distanceToVehicle.map { "\($0) · 点击寻车" } ?? "点击寻车")
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.78))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .padding(12)
             }
@@ -431,24 +438,18 @@ struct HomeView: View {
     private var miniMap: some View {
         if let location = model.snapshot.location {
             let coordinate = CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude)
-            let region = MKCoordinateRegion(
-                center: coordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
-            )
             if #available(iOS 17.0, *) {
-                Map(initialPosition: .region(region)) {
-                    Marker("车辆", coordinate: coordinate)
-                        .tint(Theme.Palette.accent)
-                }
-                .mapStyle(.standard(pointsOfInterest: .excludingAll))
-                .allowsHitTesting(false)
+                HomeMiniMap17(vehicle: coordinate, phone: phoneOnMap)
             } else {
                 Map(
-                    coordinateRegion: .constant(region),
+                    coordinateRegion: .constant(miniMapRegion(vehicle: coordinate, phone: phoneOnMap)),
                     interactionModes: [],
-                    annotationItems: [MiniMapPoint(coordinate: coordinate)]
+                    annotationItems: miniMapPoints(vehicle: coordinate)
                 ) { point in
-                    MapMarker(coordinate: point.coordinate, tint: Theme.Palette.accent)
+                    MapMarker(
+                        coordinate: point.coordinate,
+                        tint: point.isPhone ? .blue : Theme.Palette.accent
+                    )
                 }
                 .allowsHitTesting(false)
             }
@@ -465,6 +466,33 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    /// 手机位置（GCJ-02）：车辆定位来自云端，本来就是 GCJ-02。
+    private var phoneOnMap: Coordinate? {
+        locator.coordinate.map(ChinaCoordinate.mapCoordinate)
+    }
+
+    /// 手机到车辆的直线距离。
+    private var distanceToVehicle: String? {
+        guard let car = model.snapshot.location, let phone = phoneOnMap else { return nil }
+        let meters = CLLocation(latitude: phone.latitude, longitude: phone.longitude)
+            .distance(from: CLLocation(latitude: car.latitude, longitude: car.longitude))
+        guard meters.isFinite else { return nil }
+        if meters < 1000 { return String(format: "距我 %.0f m", meters) }
+        if meters < 10_000 { return String(format: "距我 %.1f km", meters / 1000) }
+        return String(format: "距我 %.0f km", meters / 1000)
+    }
+
+    private func miniMapPoints(vehicle: CLLocationCoordinate2D) -> [MiniMapPoint] {
+        var points = [MiniMapPoint(coordinate: vehicle)]
+        if let phone = phoneOnMap {
+            points.append(MiniMapPoint(
+                coordinate: CLLocationCoordinate2D(latitude: phone.latitude, longitude: phone.longitude),
+                isPhone: true
+            ))
+        }
+        return points
     }
 
     private var rideColumn: some View {
@@ -818,10 +846,64 @@ struct HomeView: View {
     }
 }
 
+/// 首页小地图取景：手机与车相距 3 km 内时一起框住，否则以车为中心。
+private func miniMapRegion(vehicle: CLLocationCoordinate2D, phone: Coordinate?) -> MKCoordinateRegion {
+    let carOnly = MKCoordinateRegion(
+        center: vehicle,
+        span: MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
+    )
+    guard let phone else { return carOnly }
+    let car = CLLocation(latitude: vehicle.latitude, longitude: vehicle.longitude)
+    let me = CLLocation(latitude: phone.latitude, longitude: phone.longitude)
+    guard car.distance(from: me) <= 3_000 else { return carOnly }
+
+    let center = CLLocationCoordinate2D(
+        latitude: (vehicle.latitude + phone.latitude) / 2,
+        longitude: (vehicle.longitude + phone.longitude) / 2
+    )
+    let span = MKCoordinateSpan(
+        latitudeDelta: max(abs(vehicle.latitude - phone.latitude) * 1.8, 0.004),
+        longitudeDelta: max(abs(vehicle.longitude - phone.longitude) * 1.8, 0.004)
+    )
+    return MKCoordinateRegion(center: center, span: span)
+}
+
+/// 首页小地图（iOS 17）：车 + 我的位置，手机定位后自动重新取景。
+@available(iOS 17.0, *)
+private struct HomeMiniMap17: View {
+    let vehicle: CLLocationCoordinate2D
+    let phone: Coordinate?
+
+    @State private var position: MapCameraPosition = .automatic
+
+    var body: some View {
+        Map(position: $position) {
+            Marker("车辆", coordinate: vehicle)
+                .tint(Theme.Palette.accent)
+            if let phone {
+                Marker("我的位置", systemImage: "location.fill", coordinate: CLLocationCoordinate2D(
+                    latitude: phone.latitude,
+                    longitude: phone.longitude
+                ))
+                .tint(.blue)
+            }
+        }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .allowsHitTesting(false)
+        .onAppear { focus() }
+        .onChange(of: phone) { _, _ in focus() }
+    }
+
+    private func focus() {
+        position = .region(miniMapRegion(vehicle: vehicle, phone: phone))
+    }
+}
+
 /// iOS 16 地图回落用的坐标点。
 private struct MiniMapPoint: Identifiable {
     let id = UUID()
     let coordinate: CLLocationCoordinate2D
+    var isPhone = false
 }
 
 /// 车辆切换。
