@@ -225,6 +225,20 @@ struct TrackHistoryView: View {
 
     // MARK: - 列表
 
+    /// 平均时速 = 本段里程 / 本段总时长（含停车）。
+    private func averageSpeedText(_ ride: RideTrack) -> String {
+        let seconds = ride.endTime.timeIntervalSince(ride.startTime)
+        guard seconds > 0, ride.distanceKm > 0 else { return "--" }
+        let kmh = ride.distanceKm / (seconds / 3600)
+        return String(format: "%.1f", kmh)
+    }
+
+    /// 最高时速取本段所有轨迹点的最大值。
+    private func maxSpeedText(_ ride: RideTrack) -> String {
+        guard let maxSpeed = ride.points.compactMap(\.speedKmh).max() else { return "--" }
+        return String(format: "%.1f", maxSpeed)
+    }
+
     private func rideCard(_ ride: RideTrack) -> some View {
         let isSelected = selected?.id == ride.id
         let duration = max(0, Int(ride.endTime.timeIntervalSince(ride.startTime) / 60))
@@ -240,6 +254,12 @@ struct TrackHistoryView: View {
             }
             HStack(spacing: Theme.Spacing.sm) {
                 Text("耗时 \(duration) 分钟")
+                Text("· 均速 \(averageSpeedText(ride)) km/h")
+            }
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Palette.textSecondary)
+            HStack(spacing: Theme.Spacing.sm) {
+                Text("最高 \(maxSpeedText(ride)) km/h")
                 Text("· \(ride.points.count) 点")
             }
             .font(Theme.Font.caption)
