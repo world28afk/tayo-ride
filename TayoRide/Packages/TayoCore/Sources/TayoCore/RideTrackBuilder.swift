@@ -137,7 +137,16 @@ public enum RideTrackBuilder {
             if delta > 180 { delta = 360 - delta }
             guard delta > 0.2, delta < 60 else { continue }
 
-            let distanceKm = haversine(prev.coordinate, current.coordinate)
+            let distanceKm = haversine(
+                CLLocationCoordinate2D(
+                    latitude: prev.coordinate.latitude,
+                    longitude: prev.coordinate.longitude
+                ),
+                CLLocationCoordinate2D(
+                    latitude: current.coordinate.latitude,
+                    longitude: current.coordinate.longitude
+                )
+            )
             let fallbackSpeed = dt > 0 ? distanceKm / (dt / 3600) : 0
             let speedKmh = max(current.speedKmh ?? 0, fallbackSpeed)
             guard speedKmh > 10 else { continue }
