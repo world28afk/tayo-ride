@@ -385,6 +385,31 @@ final class RideTrackSplitTests: XCTestCase {
                        Calendar.current.startOfDay(for: rides[1].startTime))
     }
 
+    func testEstimatedLeanAngle() {
+        let base = Date(timeIntervalSince1970: 0)
+        let turning = (0...10).map { index in
+            TrackPoint(
+                timestamp: base.addingTimeInterval(Double(index)),
+                coordinate: Coordinate(latitude: 35, longitude: 118 + Double(index) * 0.0001),
+                speedKmh: 60,
+                courseDegrees: 90 + Double(index) * 20
+            )
+        }
+        let lean = RideTrackBuilder.estimatedMaxLeanAngle(turning)
+        XCTAssertNotNil(lean)
+        XCTAssertGreaterThan(lean ?? 0, 20)
+
+        let straight = (0...10).map { index in
+            TrackPoint(
+                timestamp: base.addingTimeInterval(Double(index)),
+                coordinate: Coordinate(latitude: 35, longitude: 118 + Double(index) * 0.0001),
+                speedKmh: 60,
+                courseDegrees: 90
+            )
+        }
+        XCTAssertEqual(RideTrackBuilder.estimatedMaxLeanAngle(straight) ?? -1, 0, accuracy: 0.001)
+    }
+
     func testOdometerDistancePreferred() {
         // 实测轨迹里的 oDOMileages 是 0.1 km 单位：15050 → 15150 对应约 10 km。
         let points = [

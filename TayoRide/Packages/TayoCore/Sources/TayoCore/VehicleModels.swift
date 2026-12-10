@@ -321,17 +321,21 @@ public struct TrackPoint: Codable, Equatable, Sendable {
     public let speedKmh: Double?
     /// 车辆总里程（云端 `oDOMileages`），用于精确计算骑行里程。
     public let odometerKm: Double?
+    /// 轨迹点的航向角（度）；有它时可用航向变化率估算压弯倾角。
+    public let courseDegrees: Double?
 
     public init(
         timestamp: Date,
         coordinate: Coordinate,
         speedKmh: Double? = nil,
-        odometerKm: Double? = nil
+        odometerKm: Double? = nil,
+        courseDegrees: Double? = nil
     ) {
         self.timestamp = timestamp
         self.coordinate = coordinate
         self.speedKmh = speedKmh
         self.odometerKm = odometerKm
+        self.courseDegrees = courseDegrees
     }
 }
 

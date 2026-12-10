@@ -84,7 +84,8 @@ public enum RideTrackBuilder {
             timestamp: time,
             coordinate: Coordinate(latitude: lat, longitude: lon),
             speedKmh: json.double("speed"),
-            odometerKm: json.double("oDOMileages", "odomileages", "oDOMileage")
+            odometerKm: json.double("oDOMileages", "odomileages", "oDOMileage"),
+            courseDegrees: json.double("course", "heading", "direction")
         )
     }
 
@@ -97,5 +98,78 @@ public enum RideTrackBuilder {
         let lat2 = b.latitude * .pi / 180
         let h = sin(dLat / 2) * sin(dLat / 2) + cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2)
         return 2 * r * asin(min(1, sqrt(h)))
+    }
+
+    // MARK: - 倾角估算
+
+    /// 由轨迹点估算本段最大压弯倾角（度）。
+    ///
+    /// 云端轨迹没有车身 IMU 的实测倾角；这里按 ShiRide 同类做法，
+    /// 用「航向角变化率 × 车速」估算侧向加速度：
+    ///
+    ///     lean = atan(v * ω / g)
+    ///
+    /// - `v`：当前点速度（m/s），缺失时用相邻点距离 / 时间回退；
+    /// - `ω`：航向角变化率（rad/s），优先用 `course`，缺失时用相邻点方位角；
+    /// - 只接受 1~30 秒的采样间隔，过滤 GPS 漂移和长时间断点；
+    /// - 结果上限 55°，避免异常点把估算值拉飞。
+    ///
+    /// 因此这是**估算值**，不是车身倾角实测值；没有足够好的采样时返回 nil。
+    public static func estimatedMaxLeanAngle(_ points: [TrackPoint]) -> Double? {
+        guard points.count >= 3 else { return nil }
+        let gravity = 9.80665
+        var maxLean: Double?
+        var didEvaluate = false
+
+        for index in 1..<(points.count - 1) {
+            let prev = points[index - 1]
+            let current = points[index]
+            let next = points[index + 1]
+
+            let dt = current.timestamp.timeIntervalSince(prev.timestamp)
+            guard dt >= 1, dt <= 30 else { continue }
+
+            let previousCourse = validCourse(prev.courseDegrees)
+                ?? bearing(prev.coordinate, current.coordinate)
+            let currentCourse = validCourse(current.courseDegrees)
+                ?? bearing(current.coordinate, next.coordinate)
+            var delta = abs(normalize(previousCourse) - normalize(currentCourse))
+            if delta > 180 { delta = 360 - delta }
+            guard delta > 0.2, delta < 60 else { continue }
+
+            let distanceKm = haversine(prev.coordinate, current.coordinate)
+            let fallbackSpeed = dt > 0 ? distanceKm / (dt / 3600) : 0
+            let speedKmh = max(current.speedKmh ?? 0, fallbackSpeed)
+            guard speedKmh > 10 else { continue }
+            didEvaluate = true
+
+            let speed = speedKmh / 3.6
+            let omega = delta * .pi / 180 / dt
+            let lean = atan(speed * omega / gravity) * 180 / .pi
+            guard lean.isFinite else { continue }
+            maxLean = max(maxLean ?? 0, min(lean, 55))
+        }
+
+        return maxLean ?? (didEvaluate ? 0 : nil)
+    }
+
+    /// 只接受常见的 0...360 度航向；其它量级一律回退到方位角计算。
+    private static func validCourse(_ course: Double?) -> Double? {
+        guard let course, abs(course) <= 360 else { return nil }
+        return course
+    }
+
+    private static func normalize(_ degrees: Double) -> Double {
+        let value = degrees.truncatingRemainder(dividingBy: 360)
+        return value < 0 ? value + 360 : value
+    }
+
+    private static func bearing(_ a: Coordinate, _ b: Coordinate) -> Double {
+        let lat1 = a.latitude * .pi / 180
+        let lat2 = b.latitude * .pi / 180
+        let dLon = (b.longitude - a.longitude) * .pi / 180
+        let y = sin(dLon) * cos(lat2)
+        let x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
+        return atan2(y, x) * 180 / .pi
     }
 }
