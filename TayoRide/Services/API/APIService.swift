@@ -322,15 +322,27 @@ public final class APIService: ObservableObject {
 
     // MARK: - 轨迹
 
-    /// 历史轨迹。路径带 pkeCode，时间范围放在 query。
+    /// 历史轨迹（最近 N 天）。路径带 pkeCode，时间范围放在 query。
     public func loadTracks(pkeCode: String, days: Int = 1) async throws -> [RideTrack] {
         let end = Date()
-        // 「今天 / 近 3 天 / 近 7 天」按自然日算，避免「今天」把昨晚的骑行也算进来。
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: end)
         let start = days <= 1
             ? today
             : (calendar.date(byAdding: .day, value: -(days - 1), to: today) ?? today)
+        return try await loadTracks(pkeCode: pkeCode, start: start, end: end)
+    }
+
+    /// 单日历史轨迹：`day` 当天 00:00:00 到次日 00:00:00。
+    public func loadTracks(pkeCode: String, day: Date) async throws -> [RideTrack] {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let end = calendar.date(byAdding: .day, value: 1, to: start)
+            ?? start.addingTimeInterval(86_400)
+        return try await loadTracks(pkeCode: pkeCode, start: start, end: end)
+    }
+
+    private func loadTracks(pkeCode: String, start: Date, end: Date) async throws -> [RideTrack] {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"

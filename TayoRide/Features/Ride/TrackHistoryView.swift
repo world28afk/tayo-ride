@@ -2,14 +2,16 @@ import SwiftUI
 import MapKit
 import TayoCore
 
-/// 历史轨迹：按「次」列出每一次骑行，而不是把一天的点揉成一条轨迹。
+/// 历史轨迹：按日期查看，每一天里按「次」列出骑行。
 ///
 /// `loadTracks` 返回的 `RideTrack` 已经按停车间隔切好段（见 `RideTrackBuilder`），
 /// 这里直接消费这些段，不再按自然日二次分组。
 struct TrackHistoryView: View {
     @EnvironmentObject private var env: AppEnvironment
 
-    @State private var days = 1
+    @State private var selectedDay = Calendar.current.startOfDay(for: Date())
+    @State private var pickerDay = Date()
+    @State private var showDatePicker = false
     @State private var rides: [RideTrack] = []
     @State private var selected: RideTrack?
     @State private var isLoading = false
@@ -18,24 +20,23 @@ struct TrackHistoryView: View {
     @State private var routeCoords: [CLLocationCoordinate2D] = []
     /// 每次换线递增，驱动地图重建。
     @State private var routeRevision = 0
-    /// 按时间段缓存，切换时不重复请求。
-    @State private var cache: [Int: [RideTrack]] = [:]
+    /// 按日期缓存，切换前后一天时不重复请求。
+    @State private var cache: [Date: [RideTrack]] = [:]
 
     @State private var replayIndex = 0
     @State private var isReplaying = false
     @State private var replayTimer: Timer?
 
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy年M月d日 EEEE"
+        return formatter
+    }()
+
     var body: some View {
         VStack(spacing: 0) {
-            Picker("范围", selection: $days) {
-                Text("今天").tag(1)
-                Text("近 3 天").tag(3)
-                Text("近 7 天").tag(7)
-            }
-            .pickerStyle(.segmented)
-            .padding(Theme.Spacing.md)
-            .onChange(of: days) { _ in Task { await load() } }
-
+            dateBar
             routeMap
 
             ScrollView {
@@ -52,11 +53,11 @@ struct TrackHistoryView: View {
                         }
                         .padding(.horizontal, Theme.Spacing.md)
 
-                        ForEach(Array(rides.enumerated()), id: \.element.id) { index, ride in
+                        ForEach(rides) { ride in
                             Button {
                                 select(ride)
                             } label: {
-                                rideCard(ride, index: index)
+                                rideCard(ride)
                             }
                             .buttonStyle(.plain)
                             .padding(.horizontal, Theme.Spacing.md)
@@ -67,15 +68,123 @@ struct TrackHistoryView: View {
                 .padding(.bottom, Theme.Spacing.xxl)
             }
             .refreshable {
-                cache[days] = nil
-                await load()
+                cache[calendar.startOfDay(for: selectedDay)] = nil
+                await load(day: selectedDay)
             }
         }
         .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("历史轨迹")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .task { await load(day: selectedDay) }
+        .onChange(of: selectedDay) { day in
+            Task { await load(day: day) }
+        }
         .onDisappear { stopReplay() }
+        .sheet(isPresented: $showDatePicker) {
+            datePickerSheet
+        }
+    }
+
+    private var calendar: Calendar { Calendar.current }
+
+    private var isToday: Bool {
+        calendar.isDateInToday(selectedDay)
+    }
+
+    /// DatePicker 用 ClosedRange，给过去 10 年足够覆盖。
+    private var earliestAllowedDay: Date {
+        calendar.date(byAdding: .year, value: -10, to: Date()) ?? Date.distantPast
+    }
+
+    private var dateText: String {
+        Self.dayFormatter.string(from: selectedDay)
+    }
+
+    // MARK: - 日期条
+
+    private var dateBar: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Button {
+                shiftDay(-1)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.Palette.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 0)
+
+            Button {
+                pickerDay = selectedDay
+                showDatePicker = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(dateText)
+                        .font(Theme.Font.headline)
+                }
+                .foregroundStyle(Theme.Palette.textPrimary)
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.vertical, 9)
+                .background(Theme.Palette.surface, in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 0)
+
+            Button {
+                shiftDay(1)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isToday ? Theme.Palette.textSecondary.opacity(0.35) : Theme.Palette.textPrimary)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.Palette.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isToday)
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.sm)
+    }
+
+    private var datePickerSheet: some View {
+        NavigationStack {
+            DatePicker(
+                "选择日期",
+                selection: $pickerDay,
+                in: earliestAllowedDay...Date(),
+                displayedComponents: .date
+            )
+            .datePickerStyle(.graphical)
+            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .padding()
+            .navigationTitle("选择日期")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { showDatePicker = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") {
+                        selectedDay = calendar.startOfDay(for: pickerDay)
+                        showDatePicker = false
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func shiftDay(_ delta: Int) {
+        guard let target = calendar.date(byAdding: .day, value: delta, to: selectedDay) else { return }
+        let start = calendar.startOfDay(for: target)
+        if start > calendar.startOfDay(for: Date()) { return }
+        selectedDay = start
     }
 
     // MARK: - 地图
@@ -107,7 +216,7 @@ struct TrackHistoryView: View {
             if isLoading && rides.isEmpty {
                 ProgressView()
             } else if !isLoading && routeCoords.isEmpty {
-                Text(errorText ?? "该时间段没有轨迹")
+                Text(errorText ?? "该日期没有轨迹")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
@@ -116,25 +225,21 @@ struct TrackHistoryView: View {
 
     // MARK: - 列表
 
-    private func rideCard(_ ride: RideTrack, index: Int) -> some View {
+    private func rideCard(_ ride: RideTrack) -> some View {
         let isSelected = selected?.id == ride.id
         let duration = max(0, Int(ride.endTime.timeIntervalSince(ride.startTime) / 60))
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(ride.startTime.formatted(date: .abbreviated, time: .shortened))
+                Text("\(ride.startTime.formatted(date: .omitted, time: .shortened)) - \(ride.endTime.formatted(date: .omitted, time: .shortened))")
                     .font(Theme.Font.headline)
                     .foregroundStyle(Theme.Palette.textPrimary)
-                Text("第 \(rides.count - index) 次")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Palette.textSecondary)
                 Spacer()
                 Text(String(format: "%.1f km", ride.distanceKm))
                     .font(Theme.Font.headline)
                     .foregroundStyle(Theme.Palette.accent)
             }
             HStack(spacing: Theme.Spacing.sm) {
-                Text("\(ride.startTime.formatted(date: .omitted, time: .shortened)) - \(ride.endTime.formatted(date: .omitted, time: .shortened))")
-                Text("· \(duration) 分钟")
+                Text("耗时 \(duration) 分钟")
                 Text("· \(ride.points.count) 点")
             }
             .font(Theme.Font.caption)
@@ -204,22 +309,25 @@ struct TrackHistoryView: View {
         routeRevision += 1
     }
 
-    private func load() async {
+    private func load(day: Date) async {
         guard let vehicle = env.session.currentVehicle else { return }
-        if let cached = cache[days], !cached.isEmpty {
+        let key = calendar.startOfDay(for: day)
+        if let cached = cache[key] {
             apply(cached)
             return
         }
         isLoading = true
         errorText = nil
+        // 先清空旧日期，避免加载新日期时地图还显示上一天的线。
+        apply([])
         defer { isLoading = false }
         do {
-            let loaded = try await env.api.loadTracks(pkeCode: vehicle.pkeCode, days: days)
+            let loaded = try await env.api.loadTracks(pkeCode: vehicle.pkeCode, day: key)
             // 是一次骑行，就必须至少有两个点和一点位移；过滤停车后的单点心跳。
             let meaningful = loaded
                 .filter { $0.points.count >= 2 && $0.distanceKm > 0 }
-                .sorted { $0.startTime > $1.startTime }
-            cache[days] = meaningful
+                .sorted { $0.startTime < $1.startTime }
+            cache[key] = meaningful
             apply(meaningful)
         } catch {
             errorText = error.localizedDescription
