@@ -89,6 +89,15 @@ struct ServiceStoresView: View {
         }
     }
 
+    /// 手机位置（GCJ-02）：国内地图与云端门店用的是同一套坐标。
+    private var currentOnMap: Coordinate? {
+        guard let coordinate = locator.coordinate else { return nil }
+        return ChinaCoordinate.mapCoordinate(Coordinate(
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude
+        ))
+    }
+
     private var mapCard: some View {
         Card(padding: 0) {
             Group {
@@ -102,9 +111,12 @@ struct ServiceStoresView: View {
                                 ))
                             }
                         }
-                        if let current = locator.coordinate {
-                            Marker("我", systemImage: "location.fill", coordinate: current)
-                                .tint(Theme.Palette.accent)
+                        if let current = currentOnMap {
+                            Marker("我", systemImage: "location.fill", coordinate: CLLocationCoordinate2D(
+                                latitude: current.latitude,
+                                longitude: current.longitude
+                            ))
+                            .tint(Theme.Palette.accent)
                         }
                     }
                 } else {
@@ -131,8 +143,12 @@ struct ServiceStoresView: View {
                 isCurrent: false
             )
         }
-        if let current = locator.coordinate {
-            points.append(StoreMapPoint(id: "me", coordinate: current, isCurrent: true))
+        if let current = currentOnMap {
+            points.append(StoreMapPoint(
+                id: "me",
+                coordinate: CLLocationCoordinate2D(latitude: current.latitude, longitude: current.longitude),
+                isCurrent: true
+            ))
         }
         return points
     }
@@ -152,9 +168,9 @@ struct ServiceStoresView: View {
             )
             return MKCoordinateRegion(center: center, span: span)
         }
-        if let current = locator.coordinate {
+        if let current = currentOnMap {
             return MKCoordinateRegion(
-                center: current,
+                center: CLLocationCoordinate2D(latitude: current.latitude, longitude: current.longitude),
                 span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
             )
         }
@@ -231,7 +247,7 @@ struct ServiceStoresView: View {
         isLoading = true
         errorText = nil
         defer { isLoading = false }
-        guard let coordinate = locator.coordinate else {
+        guard let coordinate = currentOnMap else {
             errorText = "还没有拿到定位，请允许定位权限后重试。"
             return
         }

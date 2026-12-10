@@ -1,4 +1,5 @@
 import XCTest
+import CoreLocation
 @testable import TayoCore
 
 final class HexTests: XCTestCase {
@@ -255,6 +256,42 @@ final class TirePressureTests: XCTestCase {
         XCTAssertEqual(TirePressure.text(fromRaw: 100), "2.0")
         XCTAssertEqual(TirePressure.text(fromRaw: 96), "1.9")
         XCTAssertEqual(TirePressure.text(fromRaw: nil), "--")
+    }
+}
+
+final class ChinaCoordinateTests: XCTestCase {
+
+    private let linyi = Coordinate(latitude: 35.1136508972111, longitude: 118.304980886979)
+
+    func testWGS84ToGCJ02() {
+        let gcj = ChinaCoordinate.wgs84ToGCJ02(linyi)
+        XCTAssertEqual(gcj.latitude, 35.1131743262, accuracy: 0.0000001)
+        XCTAssertEqual(gcj.longitude, 118.3106417513, accuracy: 0.0000001)
+    }
+
+    func testOffsetIsBigEnoughToMatter() {
+        let gcj = ChinaCoordinate.mapCoordinate(linyi)
+        let meters = RideTrackBuilder.haversine(
+            CLLocationCoordinate2D(latitude: linyi.latitude, longitude: linyi.longitude),
+            CLLocationCoordinate2D(latitude: gcj.latitude, longitude: gcj.longitude)
+        ) * 1000
+        XCTAssertGreaterThan(meters, 400)
+        XCTAssertLessThan(meters, 700)
+    }
+
+    func testRoundTripWithinOneMeter() {
+        let back = ChinaCoordinate.gpsCoordinate(ChinaCoordinate.mapCoordinate(linyi))
+        XCTAssertEqual(back.latitude, linyi.latitude, accuracy: 0.00001)
+        XCTAssertEqual(back.longitude, linyi.longitude, accuracy: 0.00001)
+    }
+
+    func testOutsideMainlandUnchanged() {
+        let london = Coordinate(latitude: 51.5074, longitude: -0.1278)
+        XCTAssertEqual(ChinaCoordinate.mapCoordinate(london).latitude, london.latitude, accuracy: 0.0000001)
+        XCTAssertEqual(ChinaCoordinate.mapCoordinate(london).longitude, london.longitude, accuracy: 0.0000001)
+
+        let hongKong = Coordinate(latitude: 22.3193, longitude: 114.1694)
+        XCTAssertEqual(ChinaCoordinate.mapCoordinate(hongKong).latitude, hongKong.latitude, accuracy: 0.0000001)
     }
 }
 

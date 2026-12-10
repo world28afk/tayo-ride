@@ -20,9 +20,9 @@ struct VehicleLocationView: View {
         VStack(spacing: 0) {
             ZStack {
                 if #available(iOS 17.0, *) {
-                    VehicleMap17(coordinate: current, phone: locator.coordinate, name: vehicleName)
+                    VehicleMap17(coordinate: current, phone: phoneOnMap, name: vehicleName)
                 } else {
-                    VehicleMap16(coordinate: current, phone: locator.coordinate, name: vehicleName)
+                    VehicleMap16(coordinate: current, phone: phoneOnMap, name: vehicleName)
                 }
 
                 if isLoading {
@@ -124,16 +124,24 @@ struct VehicleLocationView: View {
         return String(format: "%.6f, %.6f", current.latitude, current.longitude)
     }
 
+    /// 手机位置在地图上的坐标。
+    ///
+    /// `CLLocationManager` 给的是 WGS-84，车辆定位是云端的 GCJ-02；
+    /// 国内 Apple 地图按 GCJ-02 绘制，不转就会偏 500 米左右。
+    private var phoneOnMap: Coordinate? {
+        locator.coordinate.map(ChinaCoordinate.mapCoordinate)
+    }
+
     /// 手机当前定位的文字说明。
     private var phoneLocationText: String {
         if locator.denied { return "手机定位权限未开启" }
-        guard let phone = locator.coordinate else { return "正在获取手机位置…" }
+        guard let phone = phoneOnMap else { return "正在获取手机位置…" }
         return String(format: "我的位置 %.6f, %.6f", phone.latitude, phone.longitude)
     }
 
-    /// 手机与车辆之间的直线距离。
+    /// 手机与车辆之间的直线距离，两个点都在 GCJ-02 下计算。
     private var distanceText: String? {
-        guard let current, let phone = locator.coordinate else { return nil }
+        guard let current, let phone = phoneOnMap else { return nil }
         let here = CLLocation(latitude: phone.latitude, longitude: phone.longitude)
         let car = CLLocation(latitude: current.latitude, longitude: current.longitude)
         let meters = here.distance(from: car)
