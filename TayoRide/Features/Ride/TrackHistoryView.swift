@@ -230,13 +230,13 @@ struct TrackHistoryView: View {
         let seconds = ride.endTime.timeIntervalSince(ride.startTime)
         guard seconds > 0, ride.distanceKm > 0 else { return "--" }
         let kmh = ride.distanceKm / (seconds / 3600)
-        return String(format: "%.1f", kmh)
+        return String(format: "%.0f", kmh)
     }
 
     /// 最高时速取本段所有轨迹点的最大值。
     private func maxSpeedText(_ ride: RideTrack) -> String {
         guard let maxSpeed = ride.points.compactMap(\.speedKmh).max() else { return "--" }
-        return String(format: "%.1f", maxSpeed)
+        return String(format: "%.0f", maxSpeed)
     }
 
     /// 云端轨迹没有车身 IMU 倾角；这里用 GPS 航向变化率估算。
