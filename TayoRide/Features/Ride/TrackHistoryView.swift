@@ -239,12 +239,6 @@ struct TrackHistoryView: View {
         return String(format: "%.0f", maxSpeed)
     }
 
-    /// 云端轨迹没有车身 IMU 倾角；这里用 GPS 航向变化率估算。
-    private func leanText(_ ride: RideTrack) -> String {
-        guard let lean = RideTrackBuilder.estimatedMaxLeanAngle(ride.points) else { return "--" }
-        return String(format: "%.0f°", lean)
-    }
-
     private func rideCard(_ ride: RideTrack) -> some View {
         let isSelected = selected?.id == ride.id
         let duration = max(0, Int(ride.endTime.timeIntervalSince(ride.startTime) / 60))
@@ -270,9 +264,6 @@ struct TrackHistoryView: View {
             }
             .font(Theme.Font.caption)
             .foregroundStyle(Theme.Palette.textSecondary)
-            Text("最大倾角 \(leanText(ride))（估算）")
-                .font(Theme.Font.caption)
-                .foregroundStyle(Theme.Palette.textSecondary)
         }
         .padding(Theme.Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
