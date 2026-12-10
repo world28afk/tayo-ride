@@ -585,16 +585,16 @@ struct HomeView: View {
                 HStack(spacing: 0) {
                     liveMetric(
                         "前轮胎压",
-                        value: telemetry.pressureFront.map { String(format: "%.0f", $0) } ?? "--",
-                        unit: "kPa",
-                        status: tireStatus(telemetry.pressureFront, rated: vehicle?.ratedFrontPressure, fallback: 195)
+                        value: TirePressure.text(fromRaw: telemetry.pressureFront),
+                        unit: "bar",
+                        status: tireStatus(telemetry.pressureFront, ratedKPa: vehicle?.ratedFrontPressure, fallbackKPa: 195)
                     )
                     Divider().frame(height: 44)
                     liveMetric(
                         "后轮胎压",
-                        value: telemetry.pressureRear.map { String(format: "%.0f", $0) } ?? "--",
-                        unit: "kPa",
-                        status: tireStatus(telemetry.pressureRear, rated: vehicle?.ratedRearPressure, fallback: 230)
+                        value: TirePressure.text(fromRaw: telemetry.pressureRear),
+                        unit: "bar",
+                        status: tireStatus(telemetry.pressureRear, ratedKPa: vehicle?.ratedRearPressure, fallbackKPa: 230)
                     )
                 }
                 Divider()
@@ -656,9 +656,11 @@ struct HomeView: View {
         .padding(.horizontal, Theme.Spacing.sm)
     }
 
-    private func tireStatus(_ value: Double?, rated: Double?, fallback: Double) -> (text: String, color: Color) {
-        guard let value else { return ("--", Theme.Palette.textSecondary) }
-        let target = rated ?? fallback
+    private func tireStatus(_ raw: Double?, ratedKPa: Double?, fallbackKPa: Double) -> (text: String, color: Color) {
+        guard let value = TirePressure.bar(fromRaw: raw) else { return ("--", Theme.Palette.textSecondary) }
+        let target = TirePressure.bar(fromKPa: ratedKPa)
+            ?? TirePressure.bar(fromKPa: fallbackKPa)
+            ?? value
         let delta = value - target
         if abs(delta) <= target * 0.08 {
             return ("正常", Theme.Palette.success)

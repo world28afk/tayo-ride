@@ -237,6 +237,27 @@ final class ServiceShopTests: XCTestCase {
     }
 }
 
+final class TirePressureTests: XCTestCase {
+
+    func testRawToBar() {
+        // 原始 100 / 114 = 200 / 228 kPa = 2.0 / 2.28 bar
+        XCTAssertEqual(TirePressure.bar(fromRaw: 100) ?? -1, 2.0, accuracy: 0.001)
+        XCTAssertEqual(TirePressure.bar(fromRaw: 114) ?? -1, 2.28, accuracy: 0.001)
+        XCTAssertNil(TirePressure.bar(fromRaw: nil))
+    }
+
+    func testRatedKPaToBar() {
+        XCTAssertEqual(TirePressure.bar(fromKPa: 195) ?? -1, 1.95, accuracy: 0.001)
+        XCTAssertEqual(TirePressure.bar(fromKPa: 230) ?? -1, 2.30, accuracy: 0.001)
+    }
+
+    func testDisplayText() {
+        XCTAssertEqual(TirePressure.text(fromRaw: 100), "2.0")
+        XCTAssertEqual(TirePressure.text(fromRaw: 96), "1.9")
+        XCTAssertEqual(TirePressure.text(fromRaw: nil), "--")
+    }
+}
+
 final class FirmwareDisplayNameTests: XCTestCase {
 
     func testPKEAlias() {

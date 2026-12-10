@@ -227,8 +227,8 @@ struct WidgetGalleryView: View {
                     ) {
                         metric("总里程", number(telemetry.odometer), "km")
                         metric("小计里程", number(telemetry.tripMileage), "km")
-                        metric("前胎压", number(telemetry.pressureFront), "kPa")
-                        metric("后胎压", number(telemetry.pressureRear), "kPa")
+                        metric("前胎压", TirePressure.text(fromRaw: telemetry.pressureFront), "bar")
+                        metric("后胎压", TirePressure.text(fromRaw: telemetry.pressureRear), "bar")
                     }
                 }
                 .padding(Theme.Spacing.md)

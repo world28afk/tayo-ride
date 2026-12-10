@@ -137,7 +137,9 @@ public struct VehicleTelemetry: Equatable, Sendable {
     /// 电压（V），服务端单位是 0.1V
     public var voltage: Double?
     public var waterTemp: Double?
+    /// 前胎压原始值：1 单位 = 0.5 kPa，展示时用 `TirePressure.bar(fromRaw:)` 换算成 bar。
     public var pressureFront: Double?
+    /// 后胎压原始值：1 单位 = 0.5 kPa。
     public var pressureRear: Double?
     public var tripMileage: Double?
     public var odometer: Double?
