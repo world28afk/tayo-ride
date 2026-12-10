@@ -135,7 +135,6 @@ public enum RideTrackBuilder {
                 ?? bearing(current.coordinate, next.coordinate)
             var delta = abs(normalize(previousCourse) - normalize(currentCourse))
             if delta > 180 { delta = 360 - delta }
-            guard delta > 0.2, delta < 60 else { continue }
 
             let distanceKm = haversine(
                 CLLocationCoordinate2D(
@@ -151,6 +150,7 @@ public enum RideTrackBuilder {
             let speedKmh = max(current.speedKmh ?? 0, fallbackSpeed)
             guard speedKmh > 10 else { continue }
             didEvaluate = true
+            guard delta > 0.2, delta < 60 else { continue }
 
             let speed = speedKmh / 3.6
             let omega = delta * .pi / 180 / dt
