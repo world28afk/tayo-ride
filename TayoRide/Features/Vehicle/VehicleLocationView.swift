@@ -14,14 +14,15 @@ struct VehicleLocationView: View {
     @State private var errorText: String?
     @State private var updatedAt: Date?
     @State private var navDestination: NavigationDestination?
+    @StateObject private var locator = PhoneLocator()
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
                 if #available(iOS 17.0, *) {
-                    VehicleMap17(coordinate: current, name: vehicleName)
+                    VehicleMap17(coordinate: current, phone: locator.coordinate, name: vehicleName)
                 } else {
-                    VehicleMap16(coordinate: current, name: vehicleName)
+                    VehicleMap16(coordinate: current, phone: locator.coordinate, name: vehicleName)
                 }
 
                 if isLoading {
@@ -49,11 +50,21 @@ struct VehicleLocationView: View {
             .frame(maxHeight: .infinity)
 
             VStack(spacing: Theme.Spacing.sm) {
-                HStack {
+                HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(current == nil ? "暂无定位" : "最近定位")
-                            .font(Theme.Font.headline)
-                            .foregroundStyle(Theme.Palette.textPrimary)
+                        HStack(spacing: Theme.Spacing.xs) {
+                            Text(current == nil ? "暂无定位" : "最近定位")
+                                .font(Theme.Font.headline)
+                                .foregroundStyle(Theme.Palette.textPrimary)
+                            if let distanceText {
+                                Text(distanceText)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Theme.Palette.accent.opacity(0.15), in: Capsule())
+                                    .foregroundStyle(Theme.Palette.accent)
+                            }
+                        }
                         Text(coordinateText)
                             .font(Theme.Font.mono)
                             .foregroundStyle(Theme.Palette.textSecondary)
@@ -62,6 +73,15 @@ struct VehicleLocationView: View {
                                 .font(Theme.Font.caption)
                                 .foregroundStyle(Theme.Palette.textSecondary)
                         }
+                        HStack(spacing: Theme.Spacing.xxs) {
+                            Image(systemName: "location.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(Theme.Palette.accent)
+                            Text(phoneLocationText)
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
+                        .padding(.top, 2)
                     }
                     Spacer()
                 }
@@ -95,11 +115,32 @@ struct VehicleLocationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationAppChooser(destination: $navDestination)
         .task { await refresh() }
+        .onAppear { locator.start() }
+        .onDisappear { locator.stop() }
     }
 
     private var coordinateText: String {
         guard let current else { return "--" }
         return String(format: "%.6f, %.6f", current.latitude, current.longitude)
+    }
+
+    /// 手机当前定位的文字说明。
+    private var phoneLocationText: String {
+        if locator.denied { return "手机定位权限未开启" }
+        guard let phone = locator.coordinate else { return "正在获取手机位置…" }
+        return String(format: "我的位置 %.6f, %.6f", phone.latitude, phone.longitude)
+    }
+
+    /// 手机与车辆之间的直线距离。
+    private var distanceText: String? {
+        guard let current, let phone = locator.coordinate else { return nil }
+        let here = CLLocation(latitude: phone.latitude, longitude: phone.longitude)
+        let car = CLLocation(latitude: current.latitude, longitude: current.longitude)
+        let meters = here.distance(from: car)
+        guard meters.isFinite else { return nil }
+        if meters < 1000 { return String(format: "距我 %.0f m", meters) }
+        if meters < 10_000 { return String(format: "距我 %.1f km", meters / 1000) }
+        return String(format: "距我 %.0f km", meters / 1000)
     }
 
     private func refresh() async {
@@ -160,6 +201,7 @@ struct VehicleLocationView: View {
 @available(iOS 17.0, *)
 private struct VehicleMap17: View {
     let coordinate: Coordinate?
+    let phone: Coordinate?
     let name: String
 
     @State private var position: MapCameraPosition = .automatic
@@ -173,24 +215,30 @@ private struct VehicleMap17: View {
                 ))
                 .tint(Theme.Palette.accent)
             }
+            if let phone {
+                Marker("我的位置", systemImage: "location.fill", coordinate: CLLocationCoordinate2D(
+                    latitude: phone.latitude,
+                    longitude: phone.longitude
+                ))
+                .tint(.blue)
+            }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        .onAppear { focus(coordinate) }
-        .onChange(of: coordinate) { _, value in focus(value) }
+        .onAppear { focus() }
+        .onChange(of: coordinate) { _, _ in focus() }
+        .onChange(of: phone) { _, _ in focus() }
     }
 
-    private func focus(_ coordinate: Coordinate?) {
-        guard let coordinate else { return }
-        position = .region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
-            span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
-        ))
+    private func focus() {
+        guard let region = fittedRegion(vehicle: coordinate, phone: phone) else { return }
+        position = .region(region)
     }
 }
 
 /// iOS 16 地图回落（SwiftUI 旧 Map 接口）。
 private struct VehicleMap16: View {
     let coordinate: Coordinate?
+    let phone: Coordinate?
     let name: String
 
     @State private var region = MKCoordinateRegion(
@@ -200,26 +248,66 @@ private struct VehicleMap16: View {
 
     var body: some View {
         Map(coordinateRegion: $region, annotationItems: points) { point in
-            MapMarker(coordinate: point.coordinate, tint: Theme.Palette.accent)
+            MapMarker(
+                coordinate: point.coordinate,
+                tint: point.isPhone ? .blue : Theme.Palette.accent
+            )
         }
-        .onAppear { focus(coordinate) }
-        .onChange(of: coordinate) { value in focus(value) }
+        .onAppear { focus() }
+        .onChange(of: coordinate) { _ in focus() }
+        .onChange(of: phone) { _ in focus() }
     }
 
     private var points: [VehicleMapPoint] {
-        guard let coordinate else { return [] }
-        return [VehicleMapPoint(
-            coordinate: CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
-            title: name
-        )]
+        var points: [VehicleMapPoint] = []
+        if let coordinate {
+            points.append(VehicleMapPoint(
+                coordinate: CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
+                title: name,
+                isPhone: false
+            ))
+        }
+        if let phone {
+            points.append(VehicleMapPoint(
+                coordinate: CLLocationCoordinate2D(latitude: phone.latitude, longitude: phone.longitude),
+                title: "我的位置",
+                isPhone: true
+            ))
+        }
+        return points
     }
 
-    private func focus(_ coordinate: Coordinate?) {
-        guard let coordinate else { return }
-        region = MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
+    private func focus() {
+        guard let region = fittedRegion(vehicle: coordinate, phone: phone) else { return }
+        self.region = region
+    }
+}
+
+/// 同时框住车辆与手机；两点都有时留 60% 边距。
+private func fittedRegion(vehicle: Coordinate?, phone: Coordinate?) -> MKCoordinateRegion? {
+    switch (vehicle, phone) {
+    case let (vehicle?, phone?):
+        let center = CLLocationCoordinate2D(
+            latitude: (vehicle.latitude + phone.latitude) / 2,
+            longitude: (vehicle.longitude + phone.longitude) / 2
+        )
+        let span = MKCoordinateSpan(
+            latitudeDelta: max(abs(vehicle.latitude - phone.latitude) * 1.6, 0.004),
+            longitudeDelta: max(abs(vehicle.longitude - phone.longitude) * 1.6, 0.004)
+        )
+        return MKCoordinateRegion(center: center, span: span)
+    case let (vehicle?, nil):
+        return MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: vehicle.latitude, longitude: vehicle.longitude),
             span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
         )
+    case let (nil, phone?):
+        return MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: phone.latitude, longitude: phone.longitude),
+            span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+        )
+    default:
+        return nil
     }
 }
 
@@ -227,4 +315,65 @@ private struct VehicleMapPoint: Identifiable {
     let id = UUID()
     let coordinate: CLLocationCoordinate2D
     let title: String
+    var isPhone = false
+}
+
+/// 手机当前位置：页面显示期间持续跟随。
+@MainActor
+final class PhoneLocator: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published private(set) var coordinate: Coordinate?
+    @Published private(set) var denied = false
+
+    private let manager = CLLocationManager()
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+    }
+
+    func start() {
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            denied = false
+            manager.startUpdatingLocation()
+        default:
+            denied = true
+        }
+    }
+
+    func stop() {
+        manager.stopUpdatingLocation()
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            switch status {
+            case .authorizedWhenInUse, .authorizedAlways:
+                self.denied = false
+                manager.startUpdatingLocation()
+            case .denied, .restricted:
+                self.denied = true
+            default:
+                break
+            }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { return }
+        let coordinate = Coordinate(
+            latitude: location.coordinate.latitude,
+            longitude: location.coordinate.longitude
+        )
+        Task { @MainActor [weak self] in
+            self?.coordinate = coordinate
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 }
